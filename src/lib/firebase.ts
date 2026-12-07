@@ -161,12 +161,14 @@ export async function saveSessionToCloud(
       ownerEmail: effectiveEmail,
       questions: sanitizeQuestionsForFirestore(session.questions),
       selectionMode: session.selectionMode || 'class_stt',
-      classConfig: session.classConfig || {
-        grade10: true,
-        grade11: true,
-        grade12: true,
-        maxSTT: 40,
-      },
+      classConfig: session.classConfig
+        ? JSON.parse(JSON.stringify(session.classConfig))
+        : {
+            grade10: true,
+            grade11: true,
+            grade12: true,
+            maxSTT: 40,
+          },
       customStudents: Array.isArray(session.customStudents)
         ? JSON.parse(JSON.stringify(session.customStudents.slice(0, 500)))
         : [],

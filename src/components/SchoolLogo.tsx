@@ -20,11 +20,19 @@ export default function SchoolLogo({
   }, [school.logoDataUrl]);
   const theme = getSchoolTheme(school.accentTheme);
   const coreName = extractCoreSchoolName(school.schoolName, school.schoolLevel);
-  const levelLabel = school.schoolLevel && school.schoolLevel !== 'Khác' ? school.schoolLevel : 'TRƯỜNG';
+  const rawLevel = school.schoolLevel || '';
+  const levelLabel =
+    rawLevel === 'Tiểu học & THCS'
+      ? 'TH & THCS'
+      : rawLevel === 'Liên cấp (1-12)'
+      ? 'LIÊN CẤP'
+      : rawLevel && rawLevel !== 'Khác'
+      ? rawLevel
+      : 'TRƯỜNG';
   const ribbonText = school.isDefaultVTS
     ? 'THPT VTS'
-    : school.schoolLevel && school.schoolLevel !== 'Khác' && school.schoolLevel.length <= 6
-      ? `${school.schoolLevel} ${school.shortCode}`
+    : rawLevel && rawLevel !== 'Khác' && rawLevel.length <= 6
+      ? `${rawLevel} ${school.shortCode}`
       : school.shortCode;
 
   const hasValidImage = Boolean(school.logoDataUrl && !imgFailed);

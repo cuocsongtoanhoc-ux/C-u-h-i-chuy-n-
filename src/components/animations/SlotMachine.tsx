@@ -25,11 +25,11 @@ export default function SlotMachine({
   const { school } = useSchool();
   const [reel1Spinning, setReel1Spinning] = useState(true);
   const [reel2Spinning, setReel2Spinning] = useState(true);
-  const [displayClass, setDisplayClass] = useState(candidateClasses[0] || '10A1');
+  const [displayClass, setDisplayClass] = useState(candidateClasses[0] || targetClass || '10A1');
   const [displaySTT, setDisplaySTT] = useState('STT 01');
   const [isJackpot, setIsJackpot] = useState(false);
 
-  const classesPool = candidateClasses.length > 0 ? candidateClasses : SAMPLE_CLASSES;
+  const classesPool = candidateClasses.length > 0 ? candidateClasses : [targetClass || '10A1'];
 
   useEffect(() => {
     let tickTimer: NodeJS.Timeout;

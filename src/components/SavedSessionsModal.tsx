@@ -37,6 +37,7 @@ import {
 import { auth, signOutUser, deleteSessionFromCloud } from '../lib/firebase';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { useSchool } from '../context/SchoolContext';
+import { formatSessionClassSummary } from '../utils/gradeConfig';
 
 interface SavedSessionsModalProps {
   isOpen: boolean;
@@ -388,7 +389,7 @@ export default function SavedSessionsModal({
                       </span>
                       {sess.selectionMode === 'class_stt' ? (
                         <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
-                          Toàn trường ({sess.classConfig?.grade10 ? 'K10 ' : ''}{sess.classConfig?.grade11 ? 'K11 ' : ''}{sess.classConfig?.grade12 ? 'K12' : ''})
+                          {formatSessionClassSummary(sess.classConfig)}
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800">

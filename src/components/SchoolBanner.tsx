@@ -2,6 +2,7 @@ import { ArrowLeftRight, Maximize2, Minimize2 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { useAppTheme } from '../context/ThemeContext';
 import { getSchoolTheme } from '../utils/schoolProfile';
+import { formatBannerGradesSummary } from '../utils/gradeConfig';
 import SchoolLogo from './SchoolLogo';
 
 interface SchoolBannerProps {
@@ -93,9 +94,7 @@ export default function SchoolBanner({
               <div className="text-xs text-white/85 font-bold uppercase tracking-wider">Mô Hình Hoạt Động</div>
               <div className="text-sm sm:text-base font-black text-white whitespace-nowrap">Toàn Trường &amp; Từng Khối</div>
               <div className="text-xs text-white/90 whitespace-nowrap font-medium">
-                {school.isDefaultVTS
-                  ? 'Khối 10 • Khối 11 • Khối 12'
-                  : `Kho riêng: ${school.shortCode}`}
+                {formatBannerGradesSummary(school)}
               </div>
             </div>
           </div>

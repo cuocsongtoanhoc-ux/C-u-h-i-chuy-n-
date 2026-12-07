@@ -66,18 +66,21 @@ export default function WheelOfFortune({
   // 2. Build 12 distinct segments with the target guaranteed at targetSlotIndex
   const segments = useMemo(() => {
     const totalSlots = 12;
-    const pool = (candidateList && candidateList.length >= 6 ? candidateList : DEFAULT_CLASSES).map(c => {
+    const rawPool = candidateList && candidateList.length > 0 ? candidateList : DEFAULT_CLASSES;
+    const pool = rawPool.map((c) => {
       const clean = c.trim().replace(/^lớp\s*/i, '');
       return `Lớp ${clean}`;
     });
 
-    // Filter out the winning label from pool to avoid duplicates
-    const otherCandidates = pool.filter(c => c.toLowerCase() !== winningLabel.toLowerCase());
-    
-    // Shuffle and pick 11 candidates
-    const shuffled = [...otherCandidates].sort(() => 0.5 - Math.random());
+    // Filter out the winning label from pool to avoid duplicates where possible
+    const otherCandidates = pool.filter((c) => c.toLowerCase() !== winningLabel.toLowerCase());
+    const sourceForFill = otherCandidates.length > 0 ? otherCandidates : pool;
+
+    // Shuffle and fill 11 slices strictly from this school's pool
+    const shuffled: string[] = [];
     while (shuffled.length < totalSlots - 1) {
-      shuffled.push(...DEFAULT_CLASSES.map(c => `Lớp ${c}`));
+      const batch = [...sourceForFill].sort(() => 0.5 - Math.random());
+      shuffled.push(...batch);
     }
 
     const result: string[] = [];

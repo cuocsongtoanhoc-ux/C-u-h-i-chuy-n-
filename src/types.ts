@@ -178,11 +178,22 @@ export interface Question {
 
 export type SelectionMode = 'class_stt' | 'named_students';
 
+export type ClassNamingStyle = 'A_NUM' | 'SLASH_NUM' | 'LETTER' | 'DOT_NUM';
+
+export interface GradeConfigItem {
+  grade: number;      // 1..12
+  enabled: boolean;   // Có tham gia bốc thăm không
+  classCount: number; // Số lớp của khối (VD: 6 -> 6A1..6A6)
+}
+
 export interface ClassSelectionConfig {
-  grade10: boolean; // 10A1 -> 10A11
-  grade11: boolean; // 11A1 -> 11A11
-  grade12: boolean; // 12A1 -> 12A12
+  grade10: boolean; // Legacy THPT compatibility: 10A1 -> 10A11
+  grade11: boolean; // Legacy THPT compatibility: 11A1 -> 11A11
+  grade12: boolean; // Legacy THPT compatibility: 12A1 -> 12A12
   maxSTT: number;   // Mặc định 40
+  grades?: GradeConfigItem[]; // Dynamic grades for Tiểu học, THCS, THPT, 2 cấp, Liên cấp
+  classNaming?: ClassNamingStyle;
+  schoolLevel?: string;
 }
 
 export interface StudentItem {
@@ -255,5 +266,7 @@ export interface SchoolProfile {
   privateKey?: string;
   logoDataUrl?: string;
   accentTheme: SchoolThemeKey;
+  gradeConfigs?: GradeConfigItem[];
+  classNaming?: ClassNamingStyle;
 }
 

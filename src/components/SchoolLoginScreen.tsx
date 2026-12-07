@@ -11,7 +11,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { SchoolProfile, SchoolThemeKey } from '../types';
+import {
+  ClassNamingStyle,
+  GradeConfigItem,
+  SchoolProfile,
+  SchoolThemeKey,
+} from '../types';
 import {
   DEFAULT_VTS_PROFILE,
   SCHOOL_THEMES,
@@ -22,6 +27,15 @@ import {
   getSchoolTheme,
   loadLastCustomSchool,
 } from '../utils/schoolProfile';
+import {
+  CLASS_NAMING_OPTIONS,
+  SCHOOL_LEVEL_OPTIONS,
+  formatBannerGradesSummary,
+  formatClassName,
+  getDefaultGradesForLevel,
+  groupGradesByLevel,
+  sanitizeGradeConfigs,
+} from '../utils/gradeConfig';
 import SchoolLogo from './SchoolLogo';
 import AppearanceToolbar from './AppearanceToolbar';
 import { useAppTheme } from '../context/ThemeContext';
@@ -32,7 +46,6 @@ interface SchoolLoginScreenProps {
   onEnterApp: (profile: SchoolProfile) => void;
 }
 
-const SCHOOL_LEVELS = ['THPT', 'THCS', 'Tiểu học', 'THCS & THPT', 'Khác'];
 const THEME_KEYS: SchoolThemeKey[] = ['sky', 'crimson', 'emerald', 'indigo', 'amber'];
 
 export default function SchoolLoginScreen({
@@ -88,6 +101,20 @@ export default function SchoolLoginScreen({
       ? initialProfile.accentTheme
       : savedCustom?.accentTheme || 'crimson'
   );
+  const [gradeConfigs, setGradeConfigs] = useState<GradeConfigItem[]>(() => {
+    if (!initialProfile.isDefaultVTS) {
+      return sanitizeGradeConfigs(initialProfile.gradeConfigs, initialProfile.schoolLevel, false);
+    }
+    if (savedCustom) {
+      return sanitizeGradeConfigs(savedCustom.gradeConfigs, savedCustom.schoolLevel, false);
+    }
+    return getDefaultGradesForLevel('THPT', false);
+  });
+  const [classNaming, setClassNaming] = useState<ClassNamingStyle>(
+    !initialProfile.isDefaultVTS
+      ? initialProfile.classNaming || 'A_NUM'
+      : savedCustom?.classNaming || 'A_NUM'
+  );
   const [formError, setFormError] = useState<string | null>(null);
   const [isPreviewSpeaking, setIsPreviewSpeaking] = useState(false);
 
@@ -124,6 +151,8 @@ export default function SchoolLoginScreen({
     privateKey: privateKey.trim() || undefined,
     logoDataUrl,
     accentTheme,
+    gradeConfigs,
+    classNaming,
   };
 
   const activePreviewProfile =
@@ -147,6 +176,7 @@ export default function SchoolLoginScreen({
 
   const handleSchoolLevelChange = (nextLevel: string) => {
     setSchoolLevel(nextLevel);
+    setGradeConfigs(getDefaultGradesForLevel(nextLevel, false));
     if (!isShortCodeEdited && schoolName.trim()) {
       setShortCode(generateShortCode(schoolName, nextLevel));
     }
@@ -154,6 +184,41 @@ export default function SchoolLoginScreen({
       const nextFull = buildFullSchoolName(nextLevel, schoolName);
       setWelcomeMessage(buildDefaultWelcomeMessage(nextFull));
     }
+  };
+
+  const handleGradeCountChange = (gradeNum: number, rawCount: number) => {
+    const safeCount = Math.max(0, Math.min(30, Number.isFinite(rawCount) ? Math.round(rawCount) : 0));
+    setGradeConfigs((prev) =>
+      prev.map((g) =>
+        g.grade === gradeNum
+          ? { ...g, classCount: safeCount, enabled: safeCount > 0 }
+          : g
+      )
+    );
+  };
+
+  const toggleCustomStageForOther = (stage: 'primary' | 'secondary' | 'high') => {
+    const stageGrades =
+      stage === 'primary'
+        ? [1, 2, 3, 4, 5]
+        : stage === 'secondary'
+        ? [6, 7, 8, 9]
+        : [10, 11, 12];
+    const defaultCount = stage === 'primary' ? 5 : stage === 'secondary' ? 6 : 8;
+
+    setGradeConfigs((prev) => {
+      const hasStage = stageGrades.some((n) => prev.some((g) => g.grade === n));
+      if (hasStage) {
+        const remaining = prev.filter((g) => !stageGrades.includes(g.grade));
+        return remaining.length > 0 ? remaining : prev; // always keep at least one stage
+      }
+      const added = stageGrades.map((grade) => ({
+        grade,
+        enabled: true,
+        classCount: defaultCount,
+      }));
+      return [...prev, ...added].sort((a, b) => a.grade - b.grade);
+    });
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -237,6 +302,12 @@ export default function SchoolLoginScreen({
       welcomeMessage.trim() || buildDefaultWelcomeMessage(finalFullName);
 
     const finalSchoolId = buildSchoolId(schoolLevel, schoolName, location, privateKey);
+    const cleanedGrades = sanitizeGradeConfigs(gradeConfigs, schoolLevel, false);
+    const totalConfiguredClasses = cleanedGrades.reduce((sum, g) => sum + g.classCount, 0);
+    if (totalConfiguredClasses <= 0) {
+      setFormError('Vui lòng nhập số lớp lớn hơn 0 cho ít nhất một khối.');
+      return;
+    }
 
     onEnterApp({
       schoolId: finalSchoolId,
@@ -250,6 +321,8 @@ export default function SchoolLoginScreen({
       privateKey: privateKey.trim() || undefined,
       logoDataUrl,
       accentTheme,
+      gradeConfigs: cleanedGrades,
+      classNaming,
     });
   };
 
@@ -312,14 +385,10 @@ export default function SchoolLoginScreen({
                     </p>
                   )}
 
-                  <div className="mt-2.5 flex items-center justify-center gap-2 text-xs text-white/80">
+                  <div className="mt-2.5 flex items-center justify-center flex-wrap gap-2 text-xs text-white/90 font-medium">
                     <span>Mã logo: {activePreviewProfile.shortCode}</span>
                     <span aria-hidden="true">·</span>
-                    <span>
-                      {activeTab === 'vts'
-                        ? 'Cấu hình mặc định'
-                        : 'Cấu hình trường mới'}
-                    </span>
+                    <span>{formatBannerGradesSummary(activePreviewProfile)}</span>
                   </div>
                 </div>
 
@@ -476,17 +545,17 @@ export default function SchoolLoginScreen({
                     {/* School Level Selector */}
                     <div>
                       <label className={`block text-sm font-bold mb-2 ${appTheme.textPrimary}`}>
-                        Cấp học
+                        Cấp học (tự động cập nhật danh sách khối lớp)
                       </label>
                       <div className="flex flex-wrap gap-2">
-                        {SCHOOL_LEVELS.map((lvl) => {
+                        {SCHOOL_LEVEL_OPTIONS.map((lvl) => {
                           const active = schoolLevel === lvl;
                           return (
                             <button
                               key={lvl}
                               type="button"
                               onClick={() => handleSchoolLevelChange(lvl)}
-                              className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap cursor-pointer ${
+                              className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                                 active
                                   ? appTheme.isDark
                                     ? 'bg-amber-400 text-slate-950 border-amber-400'
@@ -502,6 +571,142 @@ export default function SchoolLoginScreen({
                         })}
                       </div>
                     </div>
+
+                    {/* Dynamic Grades & Class Count Configuration per School Level */}
+                    {(() => {
+                      const stageGroups = groupGradesByLevel(gradeConfigs);
+                      const totalClasses = gradeConfigs.reduce((sum, g) => sum + g.classCount, 0);
+                      const sampleGrade = gradeConfigs.find((g) => g.classCount > 0)?.grade ?? gradeConfigs[0]?.grade ?? 10;
+                      const hasPrimary = gradeConfigs.some((g) => g.grade <= 5);
+                      const hasSecondary = gradeConfigs.some((g) => g.grade >= 6 && g.grade <= 9);
+                      const hasHigh = gradeConfigs.some((g) => g.grade >= 10);
+
+                      return (
+                        <div className={`rounded-2xl p-4 border space-y-3 ${appTheme.subSurface}`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className={`text-sm font-extrabold ${appTheme.textPrimary}`}>
+                                Số lớp theo từng khối ({schoolLevel})
+                              </span>
+                              <p className={`text-xs ${appTheme.textSecondary}`}>
+                                Nhập số lớp của mỗi khối — ví dụ: {formatClassName(sampleGrade, 1, classNaming)}
+                              </p>
+                            </div>
+                            <span
+                              className={`text-xs font-black px-2.5 py-1 rounded-lg border tabular-nums ${
+                                appTheme.isDark
+                                  ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
+                                  : 'bg-sky-100 text-sky-900 border-sky-200'
+                              }`}
+                            >
+                              {gradeConfigs.length} khối · {totalClasses} lớp
+                            </span>
+                          </div>
+
+                          {/* Custom stage picker when "Khác" is selected */}
+                          {schoolLevel === 'Khác' && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`text-xs font-bold ${appTheme.textSecondary}`}>Chọn cấp có trong trường:</span>
+                              {[
+                                { id: 'primary' as const, label: 'Tiểu học (K1–5)', active: hasPrimary },
+                                { id: 'secondary' as const, label: 'THCS (K6–9)', active: hasSecondary },
+                                { id: 'high' as const, label: 'THPT (K10–12)', active: hasHigh },
+                              ].map((st) => (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => toggleCustomStageForOther(st.id)}
+                                  className={`px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                    st.active
+                                      ? appTheme.isDark
+                                        ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50'
+                                        : 'bg-emerald-600 text-white border-emerald-600'
+                                      : appTheme.isDark
+                                      ? 'bg-white/5 text-slate-300 border-white/15'
+                                      : 'bg-white text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {st.active ? '✓ ' : '+ '}{st.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Grouped Grade Inputs (clearly separates 2-level / 3-level schools) */}
+                          <div className="space-y-3">
+                            {stageGroups.map((group) => (
+                              <div key={group.key}>
+                                {stageGroups.length > 1 && (
+                                  <div className={`text-xs font-black uppercase tracking-wider mb-1.5 ${
+                                    appTheme.isDark ? 'text-amber-300' : 'text-sky-700'
+                                  }`}>
+                                    {group.title}
+                                  </div>
+                                )}
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                                  {group.grades.map((item) => (
+                                    <div
+                                      key={item.grade}
+                                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border ${
+                                        appTheme.isDark
+                                          ? 'bg-white/8 border-white/15'
+                                          : 'bg-white border-slate-200'
+                                      }`}
+                                    >
+                                      <span className={`text-sm font-extrabold whitespace-nowrap ${appTheme.textPrimary}`}>
+                                        K{item.grade}
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={30}
+                                          value={item.classCount}
+                                          onChange={(e) =>
+                                            handleGradeCountChange(item.grade, parseInt(e.target.value, 10))
+                                          }
+                                          aria-label={`Số lớp Khối ${item.grade}`}
+                                          className={`w-12 py-1 px-1.5 rounded-lg border text-center text-sm font-black tabular-nums outline-none focus:ring-2 ${appTheme.inputSurface}`}
+                                        />
+                                        <span className={`text-xs font-semibold ${appTheme.textSecondary}`}>lớp</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Class Naming Format Selector */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className={`text-xs font-bold mr-1 ${appTheme.textSecondary}`}>
+                              Kiểu tên lớp:
+                            </span>
+                            {CLASS_NAMING_OPTIONS.map((opt) => {
+                              const active = classNaming === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setClassNaming(opt.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                    active
+                                      ? appTheme.isDark
+                                        ? 'bg-amber-400 text-slate-950 border-amber-400'
+                                        : 'bg-slate-900 text-white border-slate-900'
+                                      : appTheme.isDark
+                                      ? 'bg-white/8 text-slate-200 border-white/15 hover:bg-white/15'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {opt.example(sampleGrade)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* School Name & Short Code */}
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">

@@ -22,6 +22,7 @@ import MathVisualRenderer from './MathVisualRenderer';
 import { useSchool } from '../context/SchoolContext';
 import { useAppTheme } from '../context/ThemeContext';
 import { getSchoolTheme } from '../utils/schoolProfile';
+import { buildClassNamesFromConfig } from '../utils/gradeConfig';
 import { 
   ArrowLeft, 
   Play, 
@@ -108,11 +109,27 @@ export default function PresentationScreen({
   const [countdownLeft, setCountdownLeft] = useState<number>(0);
   const [countdownRunning, setCountdownRunning] = useState<boolean>(false);
 
+  // Compute available classes list based on active school & selected grades
+  const getAvailableClassNames = (): string[] => {
+    if (classes && classes.length > 0) {
+      return classes.map((c) => c.name);
+    }
+    const list = buildClassNamesFromConfig(classConfig, school);
+    if (list.length > 0) return list;
+    return ['10A1', '11A1', '12A1'];
+  };
+
   // Selected student/class from minigame
-  const [selectedResult, setSelectedResult] = useState<GameSelectionResult>({
-    className: '10A1',
-    stt: 1,
-    displayText: 'Lớp 10A1 - Học sinh có STT 01',
+  const [selectedResult, setSelectedResult] = useState<GameSelectionResult>(() => {
+    const firstClass =
+      (classes && classes.length > 0 ? classes[0].name : null) ||
+      buildClassNamesFromConfig(classConfig, school)[0] ||
+      '10A1';
+    return {
+      className: firstClass,
+      stt: 1,
+      displayText: `Lớp ${firstClass} - Học sinh có STT 01`,
+    };
   });
 
   // Interactive Answer Selection & Locking States
@@ -180,21 +197,6 @@ export default function PresentationScreen({
     };
   }, []);
 
-  // Compute available classes list based on selected grades
-  const getAvailableClassNames = (): string[] => {
-    const list: string[] = [];
-    if (classConfig.grade10) {
-      for (let i = 1; i <= 11; i++) list.push(`10A${i}`);
-    }
-    if (classConfig.grade11) {
-      for (let i = 1; i <= 11; i++) list.push(`11A${i}`);
-    }
-    if (classConfig.grade12) {
-      for (let i = 1; i <= 12; i++) list.push(`12A${i}`);
-    }
-    return list.length > 0 ? list : ['10A1', '11A1', '12A1'];
-  };
-
   const pickRandomPlayer = () => {
     if (selectionMode === 'class_stt') {
       const availClasses = getAvailableClassNames();
@@ -216,10 +218,11 @@ export default function PresentationScreen({
           displayText: `Lớp ${randStudent.className} - ${randStudent.name}`,
         });
       } else {
+        const fallbackClass = getAvailableClassNames()[0] || '10A1';
         setSelectedResult({
-          className: '10A1',
+          className: fallbackClass,
           studentName: 'Học sinh may mắn',
-          displayText: 'Lớp 10A1 - Học sinh may mắn',
+          displayText: `Lớp ${fallbackClass} - Học sinh may mắn`,
         });
       }
     }

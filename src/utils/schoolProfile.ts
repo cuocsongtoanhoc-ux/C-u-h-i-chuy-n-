@@ -1,4 +1,5 @@
-import { SchoolProfile, SchoolThemeKey } from '../types';
+import { ClassNamingStyle, SchoolProfile, SchoolThemeKey } from '../types';
+import { DEFAULT_VTS_GRADES, sanitizeGradeConfigs } from './gradeConfig';
 
 export const DEFAULT_VTS_SCHOOL_ID = 'thpt_vo_thi_sau';
 export const SCHOOL_PROFILE_STORAGE_KEY = 'vts_active_school_profile_v1';
@@ -17,6 +18,8 @@ export const DEFAULT_VTS_PROFILE: SchoolProfile = {
   privateKey: '',
   logoDataUrl: undefined,
   accentTheme: 'sky',
+  gradeConfigs: DEFAULT_VTS_GRADES.map((g) => ({ ...g })),
+  classNaming: 'A_NUM',
 };
 
 export interface SchoolThemeTokens {
@@ -188,7 +191,10 @@ export function buildSchoolId(
  */
 export function generateShortCode(schoolName: string, schoolLevel = ''): string {
   const cleaned = schoolName
-    .replace(/^(?:trường\s+)?(?:thpt|thcs|tiểu\s+học|th\s*&\s*thcs|thcs\s*&\s*thpt|ptdtnt|chuyên)\s+/i, '')
+    .replace(
+      /^(?:trường\s+)?(?:thpt|thcs|tiểu\s+học\s*&\s*thcs|tiểu\s+học|th\s*&\s*thcs|thcs\s*&\s*thpt|liên\s+cấp(?:\s*\(1-12\))?|ptdtnt|chuyên)\s+/i,
+      ''
+    )
     .trim();
 
   if (!cleaned) {
@@ -266,7 +272,11 @@ function hydrateSchoolProfile(raw: any): SchoolProfile | null {
     return null;
   }
   if (raw.isDefaultVTS) {
-    return DEFAULT_VTS_PROFILE;
+    return {
+      ...DEFAULT_VTS_PROFILE,
+      gradeConfigs: sanitizeGradeConfigs(raw.gradeConfigs, 'THPT', true),
+      classNaming: (raw.classNaming as ClassNamingStyle) || 'A_NUM',
+    };
   }
   const schoolLevel = typeof raw.schoolLevel === 'string' ? raw.schoolLevel : 'THPT';
   const schoolName = typeof raw.schoolName === 'string' ? raw.schoolName : raw.fullName;
@@ -276,6 +286,13 @@ function hydrateSchoolProfile(raw: any): SchoolProfile | null {
     typeof raw.schoolId === 'string' && raw.schoolId.trim() && raw.schoolId !== DEFAULT_VTS_SCHOOL_ID
       ? raw.schoolId.trim()
       : buildSchoolId(schoolLevel, schoolName, location, privateKey);
+  const gradeConfigs = sanitizeGradeConfigs(raw.gradeConfigs, schoolLevel, false);
+  const classNaming: ClassNamingStyle =
+    raw.classNaming === 'SLASH_NUM' ||
+    raw.classNaming === 'LETTER' ||
+    raw.classNaming === 'DOT_NUM'
+      ? raw.classNaming
+      : 'A_NUM';
 
   return {
     ...raw,
@@ -285,6 +302,8 @@ function hydrateSchoolProfile(raw: any): SchoolProfile | null {
     schoolName,
     location: location || undefined,
     privateKey: privateKey || undefined,
+    gradeConfigs,
+    classNaming,
   } as SchoolProfile;
 }
 

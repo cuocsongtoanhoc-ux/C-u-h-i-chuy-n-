@@ -5,7 +5,9 @@ import {
   ClassSelectionConfig, 
   StudentItem, 
   ClassData,
-  SavedSession
+  SavedSession,
+  GradeConfigItem,
+  ClassNamingStyle
 } from '../types';
 import { 
   Upload, 
@@ -59,6 +61,16 @@ import { auth, signOutUser, subscribeToUserSessions, ensureAuthUser } from '../l
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { useSchool } from '../context/SchoolContext';
 import { useAppTheme } from '../context/ThemeContext';
+import {
+  CLASS_NAMING_OPTIONS,
+  buildClassDataList,
+  buildClassSelectionConfig,
+  buildSampleStudentsText,
+  formatClassName,
+  formatGradeRangeLabel,
+  groupGradesByLevel,
+  resolveGradesForSchool,
+} from '../utils/gradeConfig';
 
 interface SetupScreenProps {
   onStart: (
@@ -71,19 +83,46 @@ interface SetupScreenProps {
   ) => void;
 }
 
-const SAMPLE_STUDENTS_TEXT = `Nguyễn Hoàng Nam - 10A1
-Trần Thị Mai Anh - 10A3
-Lê Minh Khang - 10A7
-Phạm Gia Bảo - 11A2
-Đặng Thu Thảo - 11A5
-Bùi Quang Huy - 11A9
-Võ Thị Kim Ngân - 12A1
-Ngô Quốc Anh - 12A4
-Dương Thùy Linh - 12A8
-Trịnh Khánh Toàn - 12A12`;
+const GRADE_ACCENT_STYLES = [
+  {
+    darkOn: 'bg-amber-500/15 border-amber-400/50',
+    lightOn: 'bg-white border-amber-300 shadow-xs ring-1 ring-amber-300/50',
+    checkbox: 'accent-amber-500',
+    darkBadge: 'bg-amber-400/20 text-amber-200 border-amber-400/40',
+    lightBadge: 'bg-amber-100 text-amber-900 border-amber-200',
+  },
+  {
+    darkOn: 'bg-emerald-500/15 border-emerald-400/50',
+    lightOn: 'bg-white border-emerald-300 shadow-xs ring-1 ring-emerald-300/50',
+    checkbox: 'accent-emerald-500',
+    darkBadge: 'bg-emerald-400/20 text-emerald-200 border-emerald-400/40',
+    lightBadge: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+  },
+  {
+    darkOn: 'bg-purple-500/15 border-purple-400/50',
+    lightOn: 'bg-white border-purple-300 shadow-xs ring-1 ring-purple-300/50',
+    checkbox: 'accent-purple-500',
+    darkBadge: 'bg-purple-400/20 text-purple-200 border-purple-400/40',
+    lightBadge: 'bg-purple-100 text-purple-900 border-purple-200',
+  },
+  {
+    darkOn: 'bg-sky-500/15 border-sky-400/50',
+    lightOn: 'bg-white border-sky-300 shadow-xs ring-1 ring-sky-300/50',
+    checkbox: 'accent-sky-500',
+    darkBadge: 'bg-sky-400/20 text-sky-200 border-sky-400/40',
+    lightBadge: 'bg-sky-100 text-sky-900 border-sky-200',
+  },
+  {
+    darkOn: 'bg-rose-500/15 border-rose-400/50',
+    lightOn: 'bg-white border-rose-300 shadow-xs ring-1 ring-rose-300/50',
+    checkbox: 'accent-rose-500',
+    darkBadge: 'bg-rose-400/20 text-rose-200 border-rose-400/40',
+    lightBadge: 'bg-rose-100 text-rose-900 border-rose-200',
+  },
+];
 
 export default function SetupScreen({ onStart }: SetupScreenProps) {
-  const { school } = useSchool();
+  const { school, setSchool } = useSchool();
   const { theme: appTheme } = useAppTheme();
   const activeSchoolId = school.schoolId;
 
@@ -267,14 +306,67 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
   // Selection Mode: Class+STT vs Named Students
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('class_stt');
 
-  // Class Selection Config (Grade 10, 11, 12 checkboxes + max STT)
-  const [grade10, setGrade10] = useState(true);
-  const [grade11, setGrade11] = useState(true);
-  const [grade12, setGrade12] = useState(true);
+  // Dynamic Class Selection Config driven by active school's level & grade setup
+  const [gradeConfigs, setGradeConfigs] = useState<GradeConfigItem[]>(() =>
+    resolveGradesForSchool(school)
+  );
+  const [classNaming, setClassNaming] = useState<ClassNamingStyle>(
+    school.classNaming || 'A_NUM'
+  );
   const [maxSTT, setMaxSTT] = useState(40);
+  const [isEditingClassCounts, setIsEditingClassCounts] = useState(false);
 
-  // Named Students state
-  const [namedStudentsText, setNamedStudentsText] = useState(SAMPLE_STUDENTS_TEXT);
+  // Sync grade list whenever school level / profile changes
+  useEffect(() => {
+    setGradeConfigs(resolveGradesForSchool(school));
+    setClassNaming(school.classNaming || 'A_NUM');
+  }, [school.schoolId, school.schoolLevel]);
+
+  const persistSchoolGrades = (nextGrades: GradeConfigItem[], nextNaming: ClassNamingStyle) => {
+    setSchool({
+      ...school,
+      gradeConfigs: nextGrades,
+      classNaming: nextNaming,
+    });
+  };
+
+  const toggleGradeEnabled = (gradeNum: number, enabled: boolean) => {
+    setGradeConfigs((prev) => {
+      const next = prev.map((g) =>
+        g.grade === gradeNum
+          ? {
+              ...g,
+              enabled,
+              classCount: enabled && g.classCount === 0 ? 1 : g.classCount,
+            }
+          : g
+      );
+      return next;
+    });
+  };
+
+  const updateGradeClassCount = (gradeNum: number, rawCount: number) => {
+    const safeCount = Math.max(0, Math.min(30, Number.isFinite(rawCount) ? Math.round(rawCount) : 0));
+    setGradeConfigs((prev) => {
+      const next = prev.map((g) =>
+        g.grade === gradeNum
+          ? { ...g, classCount: safeCount, enabled: safeCount > 0 ? g.enabled || true : false }
+          : g
+      );
+      persistSchoolGrades(next, classNaming);
+      return next;
+    });
+  };
+
+  const handleClassNamingChange = (nextNaming: ClassNamingStyle) => {
+    setClassNaming(nextNaming);
+    persistSchoolGrades(gradeConfigs, nextNaming);
+  };
+
+  // Named Students state (defaults match active school's real grades)
+  const [namedStudentsText, setNamedStudentsText] = useState(() =>
+    buildSampleStudentsText(resolveGradesForSchool(school), school.classNaming || 'A_NUM')
+  );
 
   // AI Voice preference - Persisted in localStorage so preferred MC voice is consistent everywhere
   const [voicePref, setVoicePref] = useState<VoiceGenderPreference>(() => {
@@ -316,9 +408,10 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     setManualText(formatQuestionsToManualText(session.questions));
     setSelectionMode(session.selectionMode || 'class_stt');
     if (session.classConfig) {
-      setGrade10(session.classConfig.grade10 ?? true);
-      setGrade11(session.classConfig.grade11 ?? true);
-      setGrade12(session.classConfig.grade12 ?? true);
+      setGradeConfigs(resolveGradesForSchool(school, session.classConfig));
+      if (session.classConfig.classNaming) {
+        setClassNaming(session.classConfig.classNaming);
+      }
       setMaxSTT(session.classConfig.maxSTT || 40);
     }
     if (session.voicePref) {
@@ -367,7 +460,7 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
       updatedAt: Date.now(),
       questions: curQs,
       selectionMode,
-      classConfig: { grade10, grade11, grade12, maxSTT },
+      classConfig: buildClassSelectionConfig(gradeConfigs, maxSTT, classNaming, school.schoolLevel),
       voicePref,
     };
 
@@ -399,7 +492,7 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
       schoolId: activeSchoolId,
       questions: curQs.length > 0 ? curQs : activeSession.questions,
       selectionMode,
-      classConfig: { grade10, grade11, grade12, maxSTT },
+      classConfig: buildClassSelectionConfig(gradeConfigs, maxSTT, classNaming, school.schoolLevel),
       voicePref,
       updatedAt: Date.now(),
     };
@@ -542,45 +635,9 @@ D. Tây Ninh
     }
   };
 
-  // Generate class list based on selected grades
+  // Generate class list based on active school's selected grades & class counts
   const buildClasses = (): ClassData[] => {
-    const list: ClassData[] = [];
-    let id = 1;
-
-    // Grade 10: 10A1 -> 10A11
-    if (grade10) {
-      for (let i = 1; i <= 11; i++) {
-        list.push({
-          id: String(id++),
-          name: `10A${i}`,
-          participants: Array.from({ length: maxSTT }, (_, idx) => `STT ${idx + 1}`),
-        });
-      }
-    }
-
-    // Grade 11: 11A1 -> 11A11
-    if (grade11) {
-      for (let i = 1; i <= 11; i++) {
-        list.push({
-          id: String(id++),
-          name: `11A${i}`,
-          participants: Array.from({ length: maxSTT }, (_, idx) => `STT ${idx + 1}`),
-        });
-      }
-    }
-
-    // Grade 12: 12A1 -> 12A12
-    if (grade12) {
-      for (let i = 1; i <= 12; i++) {
-        list.push({
-          id: String(id++),
-          name: `12A${i}`,
-          participants: Array.from({ length: maxSTT }, (_, idx) => `STT ${idx + 1}`),
-        });
-      }
-    }
-
-    return list;
+    return buildClassDataList(gradeConfigs, maxSTT, classNaming);
   };
 
   // Parse custom named students
@@ -661,9 +718,11 @@ D. Tây Ninh
     }
 
     // 2. Validate selection mode
+    const classesList = buildClasses();
     if (selectionMode === 'class_stt') {
-      if (!grade10 && !grade11 && !grade12) {
-        alert('Vui lòng tích chọn ít nhất một khối lớp (Khối 10, 11 hoặc 12).');
+      if (classesList.length === 0) {
+        const gradeLabels = gradeConfigs.map((g) => `Khối ${g.grade}`).join(', ');
+        alert(`Vui lòng tích chọn ít nhất một khối lớp có số lớp lớn hơn 0 (${gradeLabels}).`);
         return;
       }
     } else {
@@ -674,7 +733,6 @@ D. Tây Ninh
       }
     }
 
-    const classesList = buildClasses();
     const customStudents = parseNamedStudents();
 
     // Trigger Fullscreen on direct user click for best projector experience
@@ -687,15 +745,30 @@ D. Tây Ninh
     onStart(
       currentQuestions,
       selectionMode,
-      { grade10, grade11, grade12, maxSTT },
+      buildClassSelectionConfig(gradeConfigs, maxSTT, classNaming, school.schoolLevel),
       customStudents,
       classesList,
       voicePref
     );
   };
 
-  // Stats calculation
-  const totalClassesCount = (grade10 ? 11 : 0) + (grade11 ? 11 : 0) + (grade12 ? 12 : 0);
+  // Dynamic stats & preview helpers
+  const totalClassesCount = gradeConfigs.reduce(
+    (sum, g) => sum + (g.enabled ? g.classCount : 0),
+    0
+  );
+  const allGradesSelected =
+    gradeConfigs.length > 0 && gradeConfigs.every((g) => g.enabled && g.classCount > 0);
+  const stageGroups = groupGradesByLevel(gradeConfigs);
+  const sampleFirstGrade =
+    gradeConfigs.find((g) => g.enabled && g.classCount > 0)?.grade ??
+    gradeConfigs[0]?.grade ??
+    10;
+  const sampleFirstClass = formatClassName(sampleFirstGrade, 1, classNaming);
+  const sampleNamedPlaceholder = buildSampleStudentsText(gradeConfigs, classNaming)
+    .split('\n')
+    .slice(0, 3)
+    .join('\n');
 
   return (
     <div className="w-full max-w-[1720px] mx-auto p-3 sm:p-6 lg:p-8 py-4 sm:py-6">
@@ -1374,118 +1447,226 @@ D. Cần Thơ
             {selectionMode === 'class_stt' && (
               <div className="space-y-4">
                 <div className={`rounded-2xl p-4 border ${appTheme.subSurface}`}>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className={`text-sm font-black uppercase tracking-wide ${appTheme.textPrimary}`}>
-                      Chọn các khối tham gia:
-                    </span>
-                    <button
-                      onClick={() => {
-                        const allSelected = grade10 && grade11 && grade12;
-                        setGrade10(!allSelected);
-                        setGrade11(!allSelected);
-                        setGrade12(!allSelected);
-                      }}
-                      className={`text-sm font-bold hover:underline cursor-pointer ${
-                        appTheme.isDark ? 'text-amber-300' : 'text-amber-700'
-                      }`}
-                    >
-                      {grade10 && grade11 && grade12 ? 'Bỏ chọn hết' : 'Chọn cả 3 khối'}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                      <span className={`text-sm font-black uppercase tracking-wide ${appTheme.textPrimary}`}>
+                        Chọn các khối tham gia ({school.schoolLevel}):
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingClassCounts((v) => !v)}
+                        className={`text-xs font-extrabold px-2.5 py-1 rounded-lg border transition cursor-pointer ${
+                          isEditingClassCounts
+                            ? appTheme.isDark
+                              ? 'bg-amber-400 text-slate-950 border-amber-400'
+                              : 'bg-slate-900 text-white border-slate-900'
+                            : appTheme.isDark
+                            ? 'bg-white/10 text-slate-200 border-white/20 hover:bg-white/15'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isEditingClassCounts ? 'Xong số lớp' : 'Chỉnh số lớp'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGradeConfigs((prev) =>
+                            prev.map((g) => ({
+                              ...g,
+                              enabled: !allGradesSelected,
+                              classCount: !allGradesSelected && g.classCount === 0 ? 1 : g.classCount,
+                            }))
+                          );
+                        }}
+                        className={`text-sm font-bold hover:underline cursor-pointer ${
+                          appTheme.isDark ? 'text-amber-300' : 'text-amber-700'
+                        }`}
+                      >
+                        {allGradesSelected ? 'Bỏ chọn hết' : `Chọn cả ${gradeConfigs.length} khối`}
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {/* Grade 10 */}
-                    <label className={`flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer select-none ${
-                      grade10
-                        ? appTheme.isDark
-                          ? 'bg-amber-500/15 border-amber-400/50'
-                          : 'bg-white border-amber-300 shadow-xs ring-1 ring-amber-300/50'
-                        : appTheme.isDark
-                        ? 'bg-white/5 border-white/10 opacity-55'
-                        : 'bg-slate-50/80 border-slate-200 opacity-60'
+                  {/* Optional class naming switcher when editing class counts */}
+                  {isEditingClassCounts && (
+                    <div className={`mb-3 p-2.5 rounded-xl border flex flex-wrap items-center gap-1.5 ${
+                      appTheme.isDark ? 'bg-white/5 border-white/15' : 'bg-slate-50 border-slate-200'
                     }`}>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={grade10}
-                          onChange={(e) => setGrade10(e.target.checked)}
-                          className="w-5 h-5 rounded accent-amber-500 cursor-pointer"
-                        />
-                        <div>
-                          <div className={`font-black text-base ${appTheme.textPrimary}`}>Khối 10</div>
-                          <div className={`text-xs ${appTheme.textSecondary}`}>Từ 10A1 đến 10A11</div>
-                        </div>
-                      </div>
-                      <span className={`text-sm font-black px-3 py-1 rounded-xl border ${
-                        appTheme.isDark
-                          ? 'bg-amber-400/20 text-amber-200 border-amber-400/40'
-                          : 'bg-amber-100 text-amber-900 border-amber-200'
-                      }`}>
-                        11 lớp
+                      <span className={`text-xs font-bold mr-1 ${appTheme.textSecondary}`}>
+                        Kiểu tên lớp:
                       </span>
-                    </label>
+                      {CLASS_NAMING_OPTIONS.map((opt) => {
+                        const active = classNaming === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleClassNamingChange(opt.id)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              active
+                                ? appTheme.isDark
+                                  ? 'bg-amber-400 text-slate-950 border-amber-400'
+                                  : 'bg-slate-900 text-white border-slate-900'
+                                : appTheme.isDark
+                                ? 'bg-white/10 text-slate-200 border-white/20'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {opt.example(sampleFirstGrade)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                    {/* Grade 11 */}
-                    <label className={`flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer select-none ${
-                      grade11
-                        ? appTheme.isDark
-                          ? 'bg-emerald-500/15 border-emerald-400/50'
-                          : 'bg-white border-emerald-300 shadow-xs ring-1 ring-emerald-300/50'
-                        : appTheme.isDark
-                        ? 'bg-white/5 border-white/10 opacity-55'
-                        : 'bg-slate-50/80 border-slate-200 opacity-60'
-                    }`}>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={grade11}
-                          onChange={(e) => setGrade11(e.target.checked)}
-                          className="w-5 h-5 rounded accent-emerald-500 cursor-pointer"
-                        />
-                        <div>
-                          <div className={`font-black text-base ${appTheme.textPrimary}`}>Khối 11</div>
-                          <div className={`text-xs ${appTheme.textSecondary}`}>Từ 11A1 đến 11A11</div>
-                        </div>
-                      </div>
-                      <span className={`text-sm font-black px-3 py-1 rounded-xl border ${
-                        appTheme.isDark
-                          ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/40'
-                          : 'bg-emerald-100 text-emerald-900 border-emerald-200'
-                      }`}>
-                        11 lớp
-                      </span>
-                    </label>
+                  {/* Dynamic Grade List (grouped by level automatically for 2-level / 3-level schools) */}
+                  <div className={`space-y-3 ${gradeConfigs.length > 5 ? 'max-h-[380px] overflow-y-auto pr-1' : ''}`}>
+                    {stageGroups.map((group) => {
+                      const groupAllOn = group.grades.every((g) => g.enabled && g.classCount > 0);
+                      const groupTotal = group.grades.reduce(
+                        (s, g) => s + (g.enabled ? g.classCount : 0),
+                        0
+                      );
 
-                    {/* Grade 12 */}
-                    <label className={`flex items-center justify-between p-3.5 rounded-xl border transition cursor-pointer select-none ${
-                      grade12
-                        ? appTheme.isDark
-                          ? 'bg-purple-500/15 border-purple-400/50'
-                          : 'bg-white border-purple-300 shadow-xs ring-1 ring-purple-300/50'
-                        : appTheme.isDark
-                        ? 'bg-white/5 border-white/10 opacity-55'
-                        : 'bg-slate-50/80 border-slate-200 opacity-60'
-                    }`}>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={grade12}
-                          onChange={(e) => setGrade12(e.target.checked)}
-                          className="w-5 h-5 rounded accent-purple-500 cursor-pointer"
-                        />
-                        <div>
-                          <div className={`font-black text-base ${appTheme.textPrimary}`}>Khối 12</div>
-                          <div className={`text-xs ${appTheme.textSecondary}`}>Từ 12A1 đến 12A12</div>
+                      return (
+                        <div key={group.key} className="space-y-2">
+                          {stageGroups.length > 1 && (
+                            <div className="flex items-center justify-between pt-1">
+                              <span
+                                className={`text-xs font-black uppercase tracking-wider ${
+                                  appTheme.isDark ? 'text-amber-300' : 'text-sky-700'
+                                }`}
+                              >
+                                {group.title} · {groupTotal} lớp
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const groupNums = new Set(group.grades.map((g) => g.grade));
+                                  setGradeConfigs((prev) =>
+                                    prev.map((g) =>
+                                      groupNums.has(g.grade)
+                                        ? {
+                                            ...g,
+                                            enabled: !groupAllOn,
+                                            classCount: !groupAllOn && g.classCount === 0 ? 1 : g.classCount,
+                                          }
+                                        : g
+                                    )
+                                  );
+                                }}
+                                className={`text-xs font-bold hover:underline cursor-pointer ${
+                                  appTheme.isDark ? 'text-cyan-300' : 'text-sky-700'
+                                }`}
+                              >
+                                {groupAllOn ? `Bỏ ${group.shortTitle}` : `Chọn cả ${group.shortTitle}`}
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            {group.grades.map((item, idx) => {
+                              const accent =
+                                GRADE_ACCENT_STYLES[idx % GRADE_ACCENT_STYLES.length];
+                              const isActive = item.enabled && item.classCount > 0;
+                              return (
+                                <div
+                                  key={item.grade}
+                                  className={`flex items-center justify-between gap-2 p-3 sm:p-3.5 rounded-xl border transition select-none ${
+                                    isActive
+                                      ? appTheme.isDark
+                                        ? accent.darkOn
+                                        : accent.lightOn
+                                      : appTheme.isDark
+                                      ? 'bg-white/5 border-white/10 opacity-55'
+                                      : 'bg-slate-50/80 border-slate-200 opacity-65'
+                                  }`}
+                                >
+                                  <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={item.enabled}
+                                      onChange={(e) =>
+                                        toggleGradeEnabled(item.grade, e.target.checked)
+                                      }
+                                      className={`w-5 h-5 rounded cursor-pointer shrink-0 ${accent.checkbox}`}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className={`font-black text-base ${appTheme.textPrimary}`}>
+                                        Khối {item.grade}
+                                      </div>
+                                      <div className={`text-xs truncate ${appTheme.textSecondary}`}>
+                                        {formatGradeRangeLabel(item.grade, item.classCount, classNaming)}
+                                      </div>
+                                    </div>
+                                  </label>
+
+                                  {isEditingClassCounts ? (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateGradeClassCount(item.grade, item.classCount - 1)
+                                        }
+                                        className={`w-7 h-7 rounded-lg border font-black text-sm flex items-center justify-center cursor-pointer ${
+                                          appTheme.isDark
+                                            ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                                            : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+                                        }`}
+                                        aria-label={`Giảm số lớp Khối ${item.grade}`}
+                                      >
+                                        −
+                                      </button>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={30}
+                                        value={item.classCount}
+                                        onChange={(e) =>
+                                          updateGradeClassCount(
+                                            item.grade,
+                                            parseInt(e.target.value, 10)
+                                          )
+                                        }
+                                        aria-label={`Số lớp Khối ${item.grade}`}
+                                        className={`w-12 py-1 rounded-lg border text-center font-black text-sm tabular-nums ${appTheme.inputSurface}`}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateGradeClassCount(item.grade, item.classCount + 1)
+                                        }
+                                        className={`w-7 h-7 rounded-lg border font-black text-sm flex items-center justify-center cursor-pointer ${
+                                          appTheme.isDark
+                                            ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                                            : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
+                                        }`}
+                                        aria-label={`Tăng số lớp Khối ${item.grade}`}
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsEditingClassCounts(true)}
+                                      title="Bấm để chỉnh sửa số lớp của khối này"
+                                      className={`text-sm font-black px-3 py-1 rounded-xl border shrink-0 whitespace-nowrap tabular-nums cursor-pointer transition hover:scale-105 ${
+                                        appTheme.isDark ? accent.darkBadge : accent.lightBadge
+                                      }`}
+                                    >
+                                      {item.classCount} lớp
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                      <span className={`text-sm font-black px-3 py-1 rounded-xl border ${
-                        appTheme.isDark
-                          ? 'bg-purple-400/20 text-purple-200 border-purple-400/40'
-                          : 'bg-purple-100 text-purple-900 border-purple-200'
-                      }`}>
-                        12 lớp
-                      </span>
-                    </label>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1506,7 +1687,7 @@ D. Cần Thơ
                   <div className="flex items-center gap-3">
                     <input
                       type="range"
-                      min={25}
+                      min={20}
                       max={48}
                       value={maxSTT}
                       onChange={(e) => setMaxSTT(parseInt(e.target.value) || 40)}
@@ -1535,7 +1716,7 @@ D. Cần Thơ
                       Mẫu hiển thị khi bốc thăm:
                     </span>
                     <div className="font-black text-base mt-0.5">
-                      &quot;Lớp 10A1 - Học sinh có STT 12&quot;
+                      &quot;Lớp {sampleFirstClass} - Học sinh có STT 12&quot;
                     </div>
                   </div>
                   <span className="text-3xl">🎯</span>
@@ -1552,7 +1733,10 @@ D. Cần Thơ
                       Dán danh sách học sinh:
                     </label>
                     <button
-                      onClick={() => setNamedStudentsText(SAMPLE_STUDENTS_TEXT)}
+                      type="button"
+                      onClick={() =>
+                        setNamedStudentsText(buildSampleStudentsText(gradeConfigs, classNaming))
+                      }
                       className={`text-sm font-bold hover:underline cursor-pointer ${
                         appTheme.isDark ? 'text-cyan-300' : 'text-indigo-600'
                       }`}
@@ -1564,7 +1748,7 @@ D. Cần Thơ
                     className={`w-full border rounded-2xl p-3.5 h-48 focus:ring-4 outline-none text-sm sm:text-base font-mono leading-relaxed transition ${appTheme.inputSurface}`}
                     value={namedStudentsText}
                     onChange={(e) => setNamedStudentsText(e.target.value)}
-                    placeholder="Nguyễn Văn A - 10A1&#10;Trần Thị B - 11A3&#10;Lê Hoàng C - 12A5"
+                    placeholder={sampleNamedPlaceholder}
                   />
                   <p className={`text-xs mt-1.5 ${appTheme.textSecondary}`}>
                     * Định dạng: <code>Họ và tên - Tên lớp</code> (mỗi học sinh một dòng)
@@ -1581,7 +1765,7 @@ D. Cần Thơ
                       Mẫu hiển thị khi bốc thăm:
                     </span>
                     <div className="font-black text-base mt-0.5">
-                      &quot;Lớp 10A1 - Nguyễn Hoàng Nam&quot;
+                      &quot;Lớp {sampleFirstClass} - Nguyễn Hoàng Nam&quot;
                     </div>
                   </div>
                   <span className="text-3xl">🌟</span>
