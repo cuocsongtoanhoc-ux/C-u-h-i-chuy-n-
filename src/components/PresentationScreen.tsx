@@ -16,6 +16,12 @@ import RocketRace from './animations/RocketRace';
 import MysteryChest from './animations/MysteryChest';
 import FlyingAvatars from './animations/FlyingAvatars';
 import SchoolBanner from './SchoolBanner';
+import AppearanceToolbar from './AppearanceToolbar';
+import RichMathText from './RichMathText';
+import MathVisualRenderer from './MathVisualRenderer';
+import { useSchool } from '../context/SchoolContext';
+import { useAppTheme } from '../context/ThemeContext';
+import { getSchoolTheme } from '../utils/schoolProfile';
 import { 
   ArrowLeft, 
   Play, 
@@ -26,21 +32,20 @@ import {
   VolumeX, 
   Sparkles, 
   Square,
-  Trophy,
-  HelpCircle,
-  RotateCcw,
   Maximize2,
-  Minimize2
+  Minimize2,
+  Bell,
+  Timer
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   playQuestionEnter, 
-  playSuspenseTension, 
   playCorrectAnswerSound, 
   playOptionSelectSound,
   playDramaticLockingLoop,
   playWrongAnswerSound,
   playWinnerFanfare,
+  playTick,
   setSoundMuted, 
   getSoundMuted 
 } from '../utils/soundFx';
@@ -86,9 +91,22 @@ export default function PresentationScreen({
   voicePreference,
   onBack,
 }: PresentationScreenProps) {
+  const { school } = useSchool();
+  const {
+    theme: appTheme,
+    motionLevel,
+    triggerStarBurst,
+    triggerAttentionWave,
+  } = useAppTheme();
+  const schoolTheme = getSchoolTheme(school.accentTheme);
   const [currentQIndex, setCurrentQIndex] = useState(0);
   const [screenState, setScreenState] = useState<ScreenState>('IDLE');
   const [activeGame, setActiveGame] = useState<MinigameType>('WHEEL');
+
+  // Interactive Classroom Countdown Timer (15s / 30s)
+  const [countdownTotal, setCountdownTotal] = useState<number>(0);
+  const [countdownLeft, setCountdownLeft] = useState<number>(0);
+  const [countdownRunning, setCountdownRunning] = useState<boolean>(false);
 
   // Selected student/class from minigame
   const [selectedResult, setSelectedResult] = useState<GameSelectionResult>({
@@ -234,10 +252,41 @@ export default function PresentationScreen({
     }
   }, [currentQIndex, currentVoicePref, questions]);
 
+  // Interactive Classroom Countdown Timer Tick
+  useEffect(() => {
+    if (!countdownRunning || countdownLeft <= 0) return;
+    const timer = setTimeout(() => {
+      const next = countdownLeft - 1;
+      setCountdownLeft(next);
+      if (next > 0 && next <= 5) {
+        playTick();
+      } else if (next === 0) {
+        setCountdownRunning(false);
+        playWrongAnswerSound();
+        triggerAttentionWave();
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [countdownRunning, countdownLeft]);
+
+  const startCountdown = (seconds: number) => {
+    setCountdownTotal(seconds);
+    setCountdownLeft(seconds);
+    setCountdownRunning(true);
+    playTick();
+  };
+
+  const stopCountdown = () => {
+    setCountdownRunning(false);
+    setCountdownLeft(0);
+    setCountdownTotal(0);
+  };
+
   const proceedToQuestion = () => {
     setSelectedAnswer(null);
     setIsLocking(false);
     setResultBanner(null);
+    stopCountdown();
     setScreenState('SHOW_QUESTION');
     playQuestionEnter();
 
@@ -256,6 +305,7 @@ export default function PresentationScreen({
   // Dramatic Answer Locking with Suspense Color-Cycling Effect
   const handleRevealAnswer = () => {
     if (isLocking || screenState !== 'SHOW_QUESTION') return;
+    stopCountdown();
     setIsLocking(true);
     stopSpeaking();
     setIsSpeaking(false);
@@ -419,29 +469,153 @@ export default function PresentationScreen({
     }
   };
 
+  const minigameCards: Array<{
+    type: MinigameType;
+    icon: string;
+    title: string;
+    desc: string;
+    gradient: string;
+    shadow: string;
+    isNew?: boolean;
+  }> = [
+    {
+      type: 'WHEEL',
+      icon: '🎡',
+      title: 'Vòng Quay Kỳ Diệu',
+      desc: 'Quay số hồi hộp như Chiếc Nón Kỳ Diệu',
+      gradient: 'from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600',
+      shadow: 'shadow-orange-400/40',
+    },
+    {
+      type: 'VTS_BALLS',
+      icon: '🔮',
+      title: 'Quả Cầu May Mắn',
+      desc: 'Các quả cầu phát sáng chuyển động & mở kết quả',
+      gradient: 'from-blue-500 to-cyan-600 hover:from-blue-600 hover:to-cyan-700',
+      shadow: 'shadow-blue-400/40',
+    },
+    {
+      type: 'SLOT',
+      icon: '🎰',
+      title: 'Máy Cuộn Số 777',
+      desc: '3 trục số cuộn tốc độ cao cực cuốn hút',
+      gradient: 'from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700',
+      shadow: 'shadow-purple-400/40',
+    },
+    {
+      type: 'ROCKET',
+      icon: '🚀',
+      title: 'Tên Lửa Khám Phá',
+      desc: '3 tên lửa khối 10, 11, 12 tranh tài về đích',
+      gradient: 'from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700',
+      shadow: 'shadow-red-400/40',
+    },
+    {
+      type: 'CHEST',
+      icon: '🎁',
+      title: 'Rương Báu Tri Thức',
+      desc: 'Chọn rương phát sáng mở ra người may mắn',
+      gradient: 'from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700',
+      shadow: 'shadow-emerald-400/40',
+    },
+    {
+      type: 'FLYING_AVATARS',
+      icon: '🛸',
+      title: 'Avatar Bay Lượn',
+      desc: 'Avatar bay ngẫu nhiên kèm âm thanh vui nhộn',
+      gradient: 'from-indigo-500 via-sky-600 to-cyan-500 hover:from-indigo-600 hover:via-sky-700 hover:to-cyan-600',
+      shadow: 'shadow-sky-400/40',
+      isNew: true,
+    },
+  ];
+
+  const enableSpring = motionLevel !== 'off';
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-sky-50 via-blue-50/40 to-slate-100 text-slate-800 overflow-hidden flex flex-col justify-between relative font-sans select-none">
-      {/* Top Navigation & Status Bar */}
-      <header className="z-40 px-4 sm:px-8 py-3 flex items-center justify-between bg-white/85 backdrop-blur-xl border-b border-sky-100 shadow-sm shrink-0">
-        <div className="flex items-center gap-3">
+    <div className={`min-h-screen overflow-hidden flex flex-col justify-between relative font-sans select-none transition-colors duration-300 ${appTheme.stageCanvas}`}>
+      {/* Top Navigation & Classroom Attention Control Bar */}
+      <header className={`z-40 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 flex-wrap shrink-0 ${appTheme.stageHeader}`}>
+        <div className="flex items-center gap-3 min-w-0">
           <button 
             onClick={() => {
               stopSpeaking();
+              stopCountdown();
               onBack();
             }} 
-            className="p-2.5 bg-white hover:bg-slate-100 rounded-2xl shadow-sm text-slate-600 transition flex items-center gap-1.5 border border-slate-200 text-xs font-bold"
+            className={`px-3.5 py-2.5 rounded-2xl shadow-sm transition flex items-center gap-2 border text-sm font-bold cursor-pointer whitespace-nowrap ${
+              appTheme.isDark
+                ? 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+            }`}
           >
             <ArrowLeft size={18} />
-            <span className="hidden sm:inline">Quay lại cấu hình</span>
+            <span className="hidden sm:inline">Cấu hình</span>
           </button>
 
           {/* School Badge */}
           <SchoolBanner compact={true} />
         </div>
 
-        {/* Center / Right controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* AI Voice Toggle Button (Default is OFF per user request) */}
+        {/* Center / Right Controls: Attention FX + Theme Picker + Voice + Fullscreen */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {/* Student Attention Effects Quick Buttons */}
+          <div className={`flex items-center gap-1 p-1 rounded-2xl border ${
+            appTheme.isDark ? 'bg-white/8 border-white/15' : 'bg-slate-100/90 border-slate-200'
+          }`}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerAttentionWave();
+                playQuestionEnter();
+              }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap ${
+                appTheme.isDark
+                  ? 'hover:bg-amber-400/25 text-amber-200'
+                  : 'hover:bg-white text-amber-800 hover:shadow-xs'
+              }`}
+              title="Phát chuông & vòng sáng tập trung thu hút sự chú ý của học sinh"
+            >
+              <Bell size={15} />
+              <span className="hidden xl:inline">Tập trung</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerStarBurst();
+                playCorrectAnswerSound();
+              }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap ${
+                appTheme.isDark
+                  ? 'hover:bg-cyan-400/25 text-cyan-200'
+                  : 'hover:bg-white text-indigo-700 hover:shadow-xs'
+              }`}
+              title="Thả mưa sao lấp lánh cổ vũ tinh thần học sinh"
+            >
+              <Sparkles size={15} />
+              <span className="hidden xl:inline">Mưa sao</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerFullScreenFireworks(3500);
+                playWinnerFanfare();
+              }}
+              className={`px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap ${
+                appTheme.isDark
+                  ? 'hover:bg-rose-400/25 text-rose-200'
+                  : 'hover:bg-white text-rose-700 hover:shadow-xs'
+              }`}
+              title="Bắn pháo hoa rực rỡ chúc mừng"
+            >
+              <span>🎆</span>
+              <span className="hidden xl:inline">Pháo hoa</span>
+            </button>
+          </div>
+
+          {/* Live Theme & Font Size Popover */}
+          <AppearanceToolbar variant="popover" />
+
+          {/* AI Voice Toggle Button */}
           <button
             onClick={() => {
               const next = !autoSpeakQuestion;
@@ -454,42 +628,48 @@ export default function PresentationScreen({
                 setIsSpeaking(false);
               }
             }}
-            className={`px-3 py-2 rounded-2xl transition flex items-center gap-1.5 border text-xs font-bold shadow-xs ${
+            className={`px-3.5 py-2 rounded-2xl transition flex items-center gap-1.5 border text-sm font-bold shadow-xs cursor-pointer whitespace-nowrap ${
               autoSpeakQuestion
-                ? 'bg-purple-600 text-white border-purple-700 hover:bg-purple-700 shadow-purple-200'
-                : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                ? 'bg-purple-600 text-white border-purple-500 hover:bg-purple-700'
+                : appTheme.isDark
+                ? 'bg-white/10 text-slate-200 border-white/20 hover:bg-white/20'
+                : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
             }`}
-            title={autoSpeakQuestion ? 'Giọng đọc AI: Đang Bật (Bấm để Tắt)' : 'Giọng đọc AI: Đang Tắt (Bấm để Bật nếu muốn)'}
+            title={autoSpeakQuestion ? 'Giọng đọc AI: Đang Bật (Bấm để Tắt)' : 'Giọng đọc AI: Đang Tắt (Bấm để Bật)'}
           >
-            {autoSpeakQuestion ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            <span className="hidden sm:inline">{autoSpeakQuestion ? 'Giọng AI: BẬT' : 'Giọng AI: TẮT'}</span>
+            {autoSpeakQuestion ? <Volume2 size={17} /> : <VolumeX size={17} />}
+            <span className="hidden md:inline">{autoSpeakQuestion ? 'MC AI: BẬT' : 'MC AI: TẮT'}</span>
           </button>
 
           {/* Fullscreen Toggle Button */}
           <button
             onClick={toggleFullScreen}
-            className={`px-3 py-2 rounded-2xl transition flex items-center gap-1.5 border text-xs font-bold shadow-xs ${
+            className={`px-3.5 py-2 rounded-2xl transition flex items-center gap-1.5 border text-sm font-bold shadow-xs cursor-pointer whitespace-nowrap ${
               isFullScreen
-                ? 'bg-amber-500 text-white border-amber-600 hover:bg-amber-600 shadow-amber-200'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-300'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
+                : appTheme.isDark
+                ? 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                : 'bg-white text-slate-800 border-slate-200 hover:bg-sky-50 hover:text-sky-800'
             }`}
             title={isFullScreen ? 'Thu nhỏ màn hình (phím F hoặc Esc)' : 'Hiển thị toàn màn hình (phím F)'}
           >
-            {isFullScreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            <span className="hidden sm:inline">{isFullScreen ? 'Thu nhỏ' : 'Toàn màn hình'}</span>
+            {isFullScreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+            <span className="hidden lg:inline">{isFullScreen ? 'Thu nhỏ' : 'Toàn màn hình'}</span>
           </button>
 
-          {/* Question Counter Pill */}
-          <div className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-sky-600 to-blue-600 text-white font-black text-xs sm:text-sm tracking-wider shadow-sm uppercase">
+          {/* Question Counter */}
+          <div className={`px-4 py-2 rounded-2xl bg-gradient-to-r ${appTheme.counterBadge} font-black text-sm tracking-wider shadow-sm uppercase tabular-nums whitespace-nowrap`}>
             Câu {currentQIndex + 1} / {questions.length}
           </div>
 
           {/* Audio Mute/Unmute */}
           <button
             onClick={toggleMute}
-            className={`p-2.5 rounded-2xl transition border ${
+            className={`p-2.5 rounded-2xl transition border cursor-pointer ${
               isMuted 
-                ? 'bg-rose-50 text-rose-600 border-rose-200' 
+                ? 'bg-rose-500/20 text-rose-500 border-rose-400/50' 
+                : appTheme.isDark
+                ? 'bg-white/10 text-emerald-300 border-white/20 hover:bg-white/20'
                 : 'bg-white text-emerald-600 border-slate-200 hover:bg-slate-50'
             }`}
             title={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
@@ -499,118 +679,84 @@ export default function PresentationScreen({
         </div>
       </header>
 
-      {/* Main Presentation Stage - Fullscreen Responsive Scale */}
-      <main className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 lg:p-6 relative w-full max-w-[1700px] mx-auto">
+      {/* Main Presentation Stage */}
+      <main className="flex-1 flex flex-col items-center justify-center p-3 sm:p-5 lg:p-7 relative z-10 w-full max-w-[1740px] mx-auto">
         <AnimatePresence mode="wait">
-          {/* STATE 1: IDLE - GAME SELECTION SCREEN (CHOOSE 1 OF 5 GAMES) */}
+          {/* STATE 1: IDLE - GAME SELECTION SCREEN */}
           {screenState === 'IDLE' && (
             <motion.div
               key="idle"
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, y: -40 }}
-              className="text-center bg-white/90 backdrop-blur-2xl p-6 sm:p-10 rounded-[3rem] shadow-2xl border border-sky-100 max-w-5xl lg:max-w-6xl w-full"
+              initial={enableSpring ? { opacity: 0, scale: 0.94, y: 18 } : false}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={enableSpring ? { opacity: 0, y: -30 } : undefined}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              className={`text-center p-6 sm:p-10 rounded-[2.75rem] max-w-6xl w-full ${appTheme.stageIdleCard}`}
             >
-              <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-sky-100 text-sky-800 font-extrabold text-xs uppercase tracking-wider mb-2 border border-sky-200">
-                <span>🏫</span> TRƯỜNG THPT VÕ THỊ SÁU
+              <div className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-2xl font-extrabold text-sm uppercase tracking-wider mb-3 border ${
+                appTheme.isDark
+                  ? 'bg-white/10 text-amber-200 border-white/20'
+                  : `${schoolTheme.badgeBg} ${schoolTheme.badgeText} ${schoolTheme.badgeBorder}`
+              }`}>
+                <span>🏫</span> {school.fullName}
               </div>
-              <h2 className="text-4xl sm:text-5xl font-black mb-3 text-transparent bg-clip-text bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-600">
+              {!school.isDefaultVTS && (
+                <p className={`text-base sm:text-lg font-semibold mb-2 max-w-3xl mx-auto ${appTheme.textSecondary}`}>
+                  {school.welcomeMessage}
+                </p>
+              )}
+              <h2 className={`text-4xl sm:text-5xl lg:text-6xl font-black mb-3 text-transparent bg-clip-text bg-gradient-to-r ${appTheme.headingGradient} [text-wrap:balance]`}>
                 Câu Hỏi Số {currentQIndex + 1}
               </h2>
-              <p className="text-base sm:text-lg text-slate-600 mb-8 font-semibold">
+              <p className={`text-base sm:text-xl mb-8 font-semibold ${appTheme.textSecondary}`}>
                 Chọn một trong 6 trò chơi để tìm ra lớp và học sinh may mắn trả lời:
               </p>
 
-              {/* 6 Minigames Grid */}
+              {/* 6 Minigames Grid with Staggered Spring Entrance */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mb-8">
-                {/* 1. Vòng quay kỳ diệu */}
-                <button
-                  onClick={() => startMinigame('WHEEL')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-orange-300/50 flex flex-col justify-between h-36"
-                >
-                  <div className="text-3xl">🎡</div>
-                  <div>
-                    <div className="text-xl font-black">Vòng Quay Kỳ Diệu</div>
-                    <div className="text-xs text-amber-100 font-medium mt-0.5">Quay số hồi hộp như Chiếc Nón Kỳ Diệu</div>
-                  </div>
-                </button>
-
-                {/* 2. Quả Cầu May Mắn */}
-                <button
-                  onClick={() => startMinigame('VTS_BALLS')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-blue-500 to-cyan-600 hover:from-blue-600 hover:to-cyan-700 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-blue-300/50 flex flex-col justify-between h-36"
-                >
-                  <div className="text-3xl">🔮</div>
-                  <div>
-                    <div className="text-xl font-black">Quả Cầu May Mắn</div>
-                    <div className="text-xs text-blue-100 font-medium mt-0.5">Các quả cầu phát sáng chuyển động & mở kết quả</div>
-                  </div>
-                </button>
-
-                {/* 3. Máy Quay Số May Mắn */}
-                <button
-                  onClick={() => startMinigame('SLOT')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-purple-300/50 flex flex-col justify-between h-36"
-                >
-                  <div className="text-3xl">🎰</div>
-                  <div>
-                    <div className="text-xl font-black">Máy Cuộn Số 777</div>
-                    <div className="text-xs text-purple-100 font-medium mt-0.5">3 trục số cuộn tốc độ cao cực cuốn hút</div>
-                  </div>
-                </button>
-
-                {/* 4. Đua Tên Lửa VTS */}
-                <button
-                  onClick={() => startMinigame('ROCKET')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-red-300/50 flex flex-col justify-between h-36"
-                >
-                  <div className="text-3xl">🚀</div>
-                  <div>
-                    <div className="text-xl font-black">Tên Lửa Khám Phá</div>
-                    <div className="text-xs text-rose-100 font-medium mt-0.5">3 tên lửa khối 10, 11, 12 tranh tài về đích</div>
-                  </div>
-                </button>
-
-                {/* 5. Rương Kho Báu Bí Ẩn */}
-                <button
-                  onClick={() => startMinigame('CHEST')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-emerald-300/50 flex flex-col justify-between h-36"
-                >
-                  <div className="text-3xl">🎁</div>
-                  <div>
-                    <div className="text-xl font-black">Rương Báu Tri Thức</div>
-                    <div className="text-xs text-emerald-100 font-medium mt-0.5">Chọn rương phát sáng mở ra người may mắn</div>
-                  </div>
-                </button>
-
-                {/* 6. Biệt Đội Avatar Bay Lượn */}
-                <button
-                  onClick={() => startMinigame('FLYING_AVATARS')}
-                  className="p-5 rounded-3xl bg-gradient-to-br from-indigo-500 via-sky-600 to-cyan-500 hover:from-indigo-600 hover:via-sky-700 hover:to-cyan-600 text-white font-extrabold text-left transition transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-sky-300/50 flex flex-col justify-between h-36 border-2 border-yellow-300/40 relative overflow-hidden"
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <div className="text-3xl animate-bounce">🛸</div>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-black uppercase shadow-xs">
-                      Mới 🔥
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-xl font-black">Avatar Bay Lượn</div>
-                    <div className="text-xs text-sky-100 font-medium mt-0.5">Avatar bay ngẫu nhiên kèm âm thanh cartoon vui nhộn</div>
-                  </div>
-                </button>
+                {minigameCards.map((game, idx) => (
+                  <motion.button
+                    key={game.type}
+                    initial={enableSpring ? { opacity: 0, y: 20, scale: 0.96 } : false}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{
+                      delay: enableSpring ? idx * 0.055 : 0,
+                      type: 'spring',
+                      stiffness: 260,
+                      damping: 20,
+                    }}
+                    whileHover={enableSpring ? { scale: 1.035, y: -4 } : undefined}
+                    whileTap={enableSpring ? { scale: 0.97 } : undefined}
+                    onClick={() => startMinigame(game.type)}
+                    className={`p-5 sm:p-6 rounded-3xl bg-gradient-to-br ${game.gradient} text-white font-extrabold text-left shadow-xl ${game.shadow} flex flex-col justify-between min-h-[156px] cursor-pointer relative overflow-hidden ${
+                      game.isNew ? 'border-2 border-yellow-300/60' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <div className="text-4xl drop-shadow-sm">{game.icon}</div>
+                      {game.isNew && (
+                        <span className="px-2.5 py-0.5 rounded-xl bg-amber-300 text-amber-950 text-xs font-black uppercase shadow-xs">
+                          Sôi động
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-3">
+                      <div className="text-xl sm:text-2xl font-black leading-tight">{game.title}</div>
+                      <div className="text-sm text-white/90 font-medium mt-1 leading-snug">{game.desc}</div>
+                    </div>
+                  </motion.button>
+                ))}
               </div>
 
               {/* Direct Jump Button */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-center">
+              <div className={`pt-4 border-t flex items-center justify-center ${appTheme.borderSubtle}`}>
                 <button
                   onClick={() => {
                     pickRandomPlayer();
                     setScreenState('ANNOUNCE_PLAYER');
                   }}
-                  className="text-xs font-bold text-slate-500 hover:text-sky-700 underline flex items-center gap-1.5 transition"
+                  className={`text-sm sm:text-base font-bold underline flex items-center gap-2 transition cursor-pointer ${appTheme.textSecondary} hover:opacity-100`}
                 >
-                  <Sparkles size={14} /> Bỏ qua minigame và chọn ngẫu nhiên ngay
+                  <Sparkles size={16} /> Bỏ qua minigame và chọn ngẫu nhiên ngay
                 </button>
               </div>
             </motion.div>
@@ -620,9 +766,9 @@ export default function PresentationScreen({
           {screenState === 'MINIGAME' && (
             <motion.div
               key="minigame"
-              initial={{ opacity: 0, scale: 0.9 }}
+              initial={enableSpring ? { opacity: 0, scale: 0.92 } : false}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
+              exit={enableSpring ? { opacity: 0, scale: 0.95 } : undefined}
               className="w-full flex justify-center"
             >
               {activeGame === 'WHEEL' && (
@@ -692,65 +838,129 @@ export default function PresentationScreen({
           {screenState === 'ANNOUNCE_PLAYER' && (
             <motion.div
               key="announce"
-              initial={{ opacity: 0, scale: 0.8 }}
+              initial={enableSpring ? { opacity: 0, scale: 0.78 } : false}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              className="text-center bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 p-8 sm:p-14 rounded-[3.5rem] shadow-2xl text-white max-w-3xl w-full border-4 border-amber-200"
+              exit={enableSpring ? { opacity: 0, scale: 0.85 } : undefined}
+              transition={{ type: 'spring', stiffness: 220, damping: 18 }}
+              className="relative text-center bg-gradient-to-br from-amber-500 via-orange-500 to-rose-600 p-8 sm:p-14 rounded-[3.25rem] shadow-[0_0_80px_rgba(249,115,22,0.45)] text-white max-w-4xl w-full border-4 border-amber-200 overflow-hidden"
             >
-              <motion.div
-                initial={{ rotate: -20, scale: 0.5 }}
-                animate={{ rotate: 0, scale: 1 }}
-                transition={{ type: 'spring', damping: 8 }}
-                className="w-24 h-24 sm:w-28 sm:h-28 mx-auto bg-white/20 backdrop-blur-lg rounded-full flex items-center justify-center text-5xl sm:text-6xl mb-6 shadow-inner"
-              >
-                🎯
-              </motion.div>
+              <div className="vts-animate-float-slow absolute -top-20 -right-20 w-72 h-72 rounded-full bg-yellow-300/25 blur-3xl pointer-events-none" />
+              <div className="vts-animate-float-reverse absolute -bottom-20 -left-20 w-72 h-72 rounded-full bg-rose-300/25 blur-3xl pointer-events-none" />
 
-              <div className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-white/20 text-white font-black text-xs sm:text-sm uppercase tracking-widest mb-3 border border-white/30">
-                NGƯỜI CHƠI MAY MẮN ĐÃ XUẤT HIỆN
+              <div className="relative z-10">
+                <motion.div
+                  initial={enableSpring ? { rotate: -22, scale: 0.5 } : false}
+                  animate={{ rotate: 0, scale: 1 }}
+                  transition={{ type: 'spring', damping: 9 }}
+                  className="w-28 h-28 sm:w-32 sm:h-32 mx-auto bg-white/20 backdrop-blur-lg rounded-full flex items-center justify-center text-6xl sm:text-7xl mb-6 shadow-inner border-2 border-white/35"
+                >
+                  🎯
+                </motion.div>
+
+                <div className="inline-flex items-center gap-2 px-5 py-2 rounded-2xl bg-white/20 text-white font-black text-sm sm:text-base uppercase tracking-widest mb-4 border border-white/30">
+                  NGƯỜI CHƠI MAY MẮN ĐÃ XUẤT HIỆN
+                </div>
+
+                <h2 className="text-4xl sm:text-6xl font-black mb-5 tracking-tight drop-shadow-md [text-wrap:balance]">
+                  {selectedResult.displayText}
+                </h2>
+
+                <p className="text-amber-50 text-lg sm:text-2xl mb-9 font-semibold">
+                  Xin mời bạn đứng lên chuẩn bị trả lời câu hỏi số {currentQIndex + 1}!
+                </p>
+
+                <button
+                  onClick={proceedToQuestion}
+                  className="vts-cta-shimmer px-10 sm:px-14 py-5 bg-white text-orange-600 hover:bg-amber-50 rounded-3xl font-black text-xl sm:text-2xl shadow-xl transition transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 mx-auto cursor-pointer"
+                >
+                  HIỂN THỊ CÂU HỎI <Play fill="currentColor" size={26} />
+                </button>
               </div>
-
-              <h2 className="text-3xl sm:text-5xl font-black mb-4 tracking-tight drop-shadow-md">
-                {selectedResult.displayText}
-              </h2>
-
-              <p className="text-amber-100 text-sm sm:text-lg mb-8 font-medium">
-                Xin mời bạn đứng lên chuẩn bị trả lời câu hỏi số {currentQIndex + 1}!
-              </p>
-
-              <button
-                onClick={proceedToQuestion}
-                className="px-8 sm:px-12 py-4 sm:py-5 bg-white text-orange-600 hover:bg-amber-50 rounded-3xl font-black text-xl sm:text-2xl shadow-xl transition transform hover:scale-105 active:scale-95 flex items-center justify-center gap-3 mx-auto"
-              >
-                HIỂN THỊ CÂU HỎI <Play fill="currentColor" size={24} />
-              </button>
             </motion.div>
           )}
 
           {/* STATE 4 & 5: SHOW QUESTION & SHOW ANSWER */}
           {(screenState === 'SHOW_QUESTION' || screenState === 'SHOW_ANSWER') && (
             <motion.div
-              key="question_view"
-              initial={{ opacity: 0, y: 20 }}
+              key={`question_view_${currentQIndex}`}
+              initial={enableSpring ? { opacity: 0, y: 24 } : false}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
+              exit={enableSpring ? { opacity: 0, y: -20 } : undefined}
+              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
               className="w-full"
             >
-              {/* Question Banner - Expanded and Prominent */}
-              <div className="relative bg-white/95 backdrop-blur-md border-4 border-sky-300 rounded-[2.5rem] p-6 sm:p-9 lg:p-10 mb-6 shadow-2xl flex flex-col justify-center min-h-[170px]">
-                {/* School & Question Tag */}
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-3.5 py-1.5 rounded-full bg-sky-100 text-sky-800 text-xs sm:text-sm font-black uppercase tracking-wide border border-sky-200">
-                      🏫 THPT Võ Thị Sáu
+              {/* Question Banner - Large Classroom Projector Scale */}
+              <div className={`relative rounded-[2.5rem] p-6 sm:p-9 lg:p-11 mb-6 flex flex-col justify-center min-h-[190px] ${appTheme.questionCard}`}>
+                {/* Top Meta Row: School, Player, Countdown Timer & Voice Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className={`px-4 py-1.5 rounded-2xl text-sm font-black uppercase tracking-wide border ${
+                      appTheme.isDark
+                        ? 'bg-white/10 text-amber-200 border-white/20'
+                        : `${schoolTheme.badgeBg} ${schoolTheme.badgeText} ${schoolTheme.badgeBorder}`
+                    }`}>
+                      🏫 {school.fullName}
                     </span>
-                    <span className="px-3.5 py-1.5 rounded-full bg-indigo-100 text-indigo-800 text-xs sm:text-sm font-black border border-indigo-200">
+                    <span className={`px-4 py-1.5 rounded-2xl text-sm font-black border ${
+                      appTheme.isDark
+                        ? 'bg-cyan-400/15 text-cyan-200 border-cyan-400/35'
+                        : 'bg-indigo-100 text-indigo-900 border-indigo-200'
+                    }`}>
                       🎯 {selectedResult.displayText}
                     </span>
                   </div>
 
-                  {/* AI Speech Control & Voice Selection */}
-                  <div className="flex items-center gap-2">
+                  {/* Interactive Countdown Timer + Voice Controls */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Countdown Timer Controls (during SHOW_QUESTION) */}
+                    {screenState === 'SHOW_QUESTION' && (
+                      <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl border ${
+                        countdownRunning && countdownLeft <= 5
+                          ? 'bg-rose-600 text-white border-rose-300 animate-pulse shadow-lg shadow-rose-500/40'
+                          : countdownRunning
+                          ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                          : appTheme.isDark
+                          ? 'bg-white/10 text-slate-100 border-white/20'
+                          : 'bg-slate-100 text-slate-800 border-slate-200'
+                      }`}>
+                        <Timer size={17} />
+                        {countdownTotal > 0 ? (
+                          <>
+                            <span className="font-black text-base tabular-nums px-1">
+                              {countdownLeft}s
+                            </span>
+                            <button
+                              type="button"
+                              onClick={stopCountdown}
+                              className="px-2 py-0.5 rounded-lg bg-black/15 hover:bg-black/25 text-xs font-extrabold cursor-pointer"
+                            >
+                              Tắt
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => startCountdown(15)}
+                              className="px-2 py-0.5 rounded-lg hover:bg-black/10 text-xs sm:text-sm font-extrabold cursor-pointer"
+                              title="Bắt đầu đếm ngược 15 giây"
+                            >
+                              15s
+                            </button>
+                            <span className="opacity-40">|</span>
+                            <button
+                              type="button"
+                              onClick={() => startCountdown(30)}
+                              className="px-2 py-0.5 rounded-lg hover:bg-black/10 text-xs sm:text-sm font-extrabold cursor-pointer"
+                              title="Bắt đầu đếm ngược 30 giây"
+                            >
+                              30s
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                     <select
                       value={currentVoicePref}
                       onChange={(e) => {
@@ -761,7 +971,11 @@ export default function PresentationScreen({
                           localStorage.setItem('vts_voice_preference', newVoice);
                         }
                       }}
-                      className="px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 transition cursor-pointer focus:outline-none"
+                      className={`px-3.5 py-2 rounded-2xl text-sm font-bold border transition cursor-pointer focus:outline-none ${
+                        appTheme.isDark
+                          ? 'bg-white/10 text-white border-white/25 hover:bg-white/20 [&>option]:text-slate-900'
+                          : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100'
+                      }`}
                       title="Chọn giọng đọc MC chương trình"
                     >
                       <option value="aoede">🎤 MC Nữ Thanh Thoát</option>
@@ -773,58 +987,86 @@ export default function PresentationScreen({
                     </select>
 
                     <button
-                      onClick={triggerSpeak}
-                      className={`px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition flex items-center gap-1.5 ${
+                      onClick={() => triggerSpeak()}
+                      className={`px-4 py-2 rounded-2xl text-sm font-bold border transition flex items-center gap-1.5 cursor-pointer ${
                         isSpeaking
-                          ? 'bg-rose-500 text-white border-rose-600 shadow-md animate-pulse'
-                          : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100 shadow-xs'
+                          ? 'bg-rose-500 text-white border-rose-400 shadow-md animate-pulse'
+                          : appTheme.isDark
+                          ? 'bg-white/10 text-white border-white/25 hover:bg-white/20'
+                          : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100 shadow-xs'
                       }`}
                     >
-                      {isSpeaking ? <Square size={13} fill="currentColor" /> : <Volume2 size={15} />}
+                      {isSpeaking ? <Square size={15} fill="currentColor" /> : <Volume2 size={17} />}
                       <span>{isSpeaking ? 'Dừng đọc' : 'Đọc câu hỏi'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Question Text */}
-                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-black text-center leading-relaxed text-slate-900 px-2 sm:px-8">
-                  {currentQ.question}
+                {/* Countdown Progress Bar when active */}
+                {countdownTotal > 0 && screenState === 'SHOW_QUESTION' && (
+                  <div className="w-full h-2 rounded-full bg-black/15 overflow-hidden mb-5">
+                    <div
+                      className={`h-full transition-all duration-1000 ease-linear rounded-full ${
+                        countdownLeft <= 5
+                          ? 'bg-gradient-to-r from-rose-500 to-red-500'
+                          : 'bg-gradient-to-r from-amber-400 via-orange-400 to-sky-400'
+                      }`}
+                      style={{ width: `${Math.max(0, (countdownLeft / countdownTotal) * 100)}%` }}
+                    />
+                  </div>
+                )}
+
+                {/* Question Text - Extra Large & Clear */}
+                <h3 className={`text-2xl sm:text-4xl lg:text-[2.6rem] font-black text-center leading-snug sm:leading-relaxed px-2 sm:px-8 [text-wrap:balance] ${appTheme.textPrimary}`}>
+                  <RichMathText text={currentQ.question} inline />
                 </h3>
+
+                {/* Textbook STEM Visual Diagram (Always sits on crisp white textbook sheet for 100% contrast) */}
+                {currentQ.visual && (
+                  <div className="mt-6 flex justify-center">
+                    <div className="w-full max-w-3xl text-slate-900">
+                      <MathVisualRenderer visual={currentQ.visual} />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Congratulation / Encouragement Announcement Banner */}
               {screenState === 'SHOW_ANSWER' && resultBanner && (
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.92, y: -10 }}
+                  initial={enableSpring ? { opacity: 0, scale: 0.92, y: -12 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  className={`mb-6 p-4 sm:p-5 rounded-3xl shadow-xl border-2 text-white flex flex-col sm:flex-row items-center justify-between gap-4 ${
+                  className={`mb-6 p-5 sm:p-6 rounded-3xl shadow-xl border-2 text-white flex flex-col sm:flex-row items-center justify-between gap-4 ${
                     resultBanner.isCorrect
                       ? 'bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 border-emerald-300'
                       : 'bg-gradient-to-r from-rose-600 via-red-600 to-amber-700 border-rose-300'
                   }`}
                 >
                   <div className="flex items-center gap-4 text-center sm:text-left">
-                    <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-2xl shrink-0 shadow-inner">
+                    <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center text-3xl shrink-0 shadow-inner">
                       {resultBanner.isCorrect ? '🎉' : '💡'}
                     </div>
                     <div>
-                      <h4 className="text-base sm:text-xl font-black uppercase tracking-wide drop-shadow-sm">
+                      <h4 className="text-lg sm:text-2xl font-black uppercase tracking-wide drop-shadow-sm">
                         {resultBanner.title}
                       </h4>
-                      <p className="text-xs sm:text-sm font-medium opacity-95 mt-0.5">
-                        {resultBanner.subtitle}
+                      <p className="text-sm sm:text-base font-medium opacity-95 mt-1">
+                        <RichMathText text={resultBanner.subtitle} inline />
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap justify-center">
                     {resultBanner.isCorrect && (
                       <button
-                        onClick={() => triggerFullScreenFireworks(4000)}
-                        className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black rounded-2xl text-xs sm:text-sm transition flex items-center gap-1.5 shadow-md whitespace-nowrap active:scale-95"
-                        title="Bắn pháo hoa rực rỡ toàn màn hình"
+                        onClick={() => {
+                          triggerFullScreenFireworks(4000);
+                          triggerStarBurst();
+                        }}
+                        className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black rounded-2xl text-sm transition flex items-center gap-1.5 shadow-md whitespace-nowrap active:scale-95 cursor-pointer"
+                        title="Bắn pháo hoa & mưa sao rực rỡ toàn màn hình"
                       >
-                        <Sparkles size={16} /> <span>Bắn pháo hoa 🎆</span>
+                        <Sparkles size={17} /> <span>Pháo hoa &amp; Mưa sao 🎆</span>
                       </button>
                     )}
                     <button
@@ -834,28 +1076,26 @@ export default function PresentationScreen({
                           : buildMCEncouragementScript(selectedResult.displayText, String.fromCharCode(65 + currentQ.correctAnswer), currentQ.options[currentQ.correctAnswer], currentQIndex);
                         speakQuestion(speech, { genderPreference: currentVoicePref, rate: 1.12 });
                       }}
-                      className="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-2xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shrink-0 border border-white/30 whitespace-nowrap"
+                      className="px-4 py-2.5 bg-white/20 hover:bg-white/30 rounded-2xl text-sm font-bold transition flex items-center gap-1.5 shrink-0 border border-white/30 whitespace-nowrap cursor-pointer"
                     >
-                      <Volume2 size={16} /> <span>{resultBanner.isCorrect ? 'MC Chúc Mừng 🎤' : 'MC Động Viên 🎤'}</span>
+                      <Volume2 size={17} /> <span>{resultBanner.isCorrect ? 'MC Chúc Mừng 🎤' : 'MC Động Viên 🎤'}</span>
                     </button>
                   </div>
                 </motion.div>
               )}
 
-              {/* 4 Options Grid - Fully Legible Without Truncation */}
+              {/* 4 Options Grid - Extra Large, Staggered Spring Reveal */}
               <div className="grid sm:grid-cols-2 gap-4 sm:gap-6 mb-6">
                 {currentQ.options.map((opt, i) => {
                   const isCorrect = currentQ.correctAnswer === i;
                   const isSelected = selectedAnswer === i;
                   const isAnswerRevealed = screenState === 'SHOW_ANSWER';
 
-                  // Dynamic card appearance
                   let cardStyle = "";
                   let badgeStyle = "";
                   let statusTag: ReactNode = null;
 
                   if (isLocking) {
-                    // SUSPENSE PHASE: 4 Options cycle dynamic thrilling gameshow colors!
                     const colorIndex = (i + lockingPhase) % 4;
                     if (colorIndex === 0) {
                       cardStyle = "bg-gradient-to-r from-amber-400 to-yellow-500 text-white border-amber-300 shadow-xl scale-[1.02] ring-4 ring-amber-300/80";
@@ -871,62 +1111,81 @@ export default function PresentationScreen({
                       badgeStyle = "bg-white text-rose-800";
                     }
                     statusTag = (
-                      <span className="text-[11px] sm:text-xs font-black uppercase tracking-widest bg-white/25 px-2.5 py-1 rounded-full border border-white/40 animate-pulse">
+                      <span className="text-xs sm:text-sm font-black uppercase tracking-widest bg-white/25 px-3 py-1 rounded-xl border border-white/40 animate-pulse">
                         Đang chốt...
                       </span>
                     );
                   } else if (isAnswerRevealed) {
-                    // REVEALED PHASE
                     if (isCorrect) {
-                      cardStyle = "bg-gradient-to-r from-emerald-500 via-green-600 to-emerald-600 border-emerald-300 text-white shadow-[0_0_35px_rgba(34,197,94,0.65)] transform scale-[1.03] z-20 ring-4 ring-emerald-300 animate-pulse";
+                      cardStyle = "bg-gradient-to-r from-emerald-500 via-green-600 to-emerald-600 border-emerald-300 text-white shadow-[0_0_40px_rgba(34,197,94,0.7)] transform scale-[1.03] z-20 ring-4 ring-emerald-300";
                       badgeStyle = "bg-white text-emerald-800 font-black";
                       statusTag = (
-                        <span className="flex items-center gap-1 text-xs sm:text-sm font-black uppercase tracking-wider bg-white/20 px-3 py-1 rounded-full border border-white/40 shadow-xs">
+                        <span className="flex items-center gap-1.5 text-sm font-black uppercase tracking-wider bg-white/20 px-3.5 py-1.5 rounded-xl border border-white/40 shadow-xs">
                           <CheckCircle2 size={18} /> ĐÁP ÁN ĐÚNG
                         </span>
                       );
                     } else if (isSelected) {
-                      // Student chose this wrong answer!
                       cardStyle = "bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 border-red-300 text-white shadow-[0_0_25px_rgba(239,68,68,0.5)] transform scale-[1.01] ring-4 ring-red-300 z-10";
                       badgeStyle = "bg-white text-rose-800 font-black";
                       statusTag = (
-                        <span className="flex items-center gap-1 text-xs sm:text-sm font-black uppercase tracking-wider bg-white/20 px-3 py-1 rounded-full border border-white/40 shadow-xs">
-                          <XCircle size={18} /> BẠN ĐÃ CHỌN (SAI)
+                        <span className="flex items-center gap-1.5 text-sm font-black uppercase tracking-wider bg-white/20 px-3.5 py-1.5 rounded-xl border border-white/40 shadow-xs">
+                          <XCircle size={18} /> BẠN CHỌN (SAI)
                         </span>
                       );
                     } else {
-                      cardStyle = "bg-slate-100/70 border-slate-200 text-slate-400 opacity-40 scale-[0.98]";
-                      badgeStyle = "bg-slate-200 text-slate-400";
+                      cardStyle = appTheme.isDark
+                        ? "bg-white/5 border-white/10 text-slate-400 opacity-35 scale-[0.98]"
+                        : "bg-slate-100/70 border-slate-200 text-slate-400 opacity-40 scale-[0.98]";
+                      badgeStyle = appTheme.isDark
+                        ? "bg-white/10 text-slate-400"
+                        : "bg-slate-200 text-slate-400";
                     }
                   } else {
-                    // QUESTION SELECTION PHASE
                     if (isSelected) {
-                      cardStyle = "bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-white border-amber-300 shadow-[0_0_30px_rgba(245,158,11,0.6)] transform scale-[1.02] ring-4 ring-amber-300/80 z-20";
+                      cardStyle = "bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-white border-amber-200 shadow-[0_0_32px_rgba(245,158,11,0.6)] transform scale-[1.02] ring-4 ring-amber-300/80 z-20 cursor-pointer";
                       badgeStyle = "bg-white text-amber-800 font-black";
                       statusTag = (
-                        <span className="flex items-center gap-1 text-xs sm:text-sm font-black uppercase tracking-wider bg-white/25 px-3 py-1 rounded-full border border-white/40 shadow-sm animate-pulse">
-                          🎯 BẠN ĐANG CHỌN
+                        <span className="flex items-center gap-1 text-sm font-black uppercase tracking-wider bg-white/25 px-3 py-1 rounded-xl border border-white/40 shadow-sm">
+                          🎯 ĐANG CHỌN
                         </span>
                       );
                     } else {
-                      cardStyle = "bg-white border-2 border-sky-100 text-slate-800 hover:border-sky-300 hover:shadow-xl hover:scale-[1.015] cursor-pointer";
-                      badgeStyle = "bg-sky-100 text-sky-800";
+                      cardStyle = `${appTheme.optionIdle} cursor-pointer`;
+                      badgeStyle = appTheme.optionBadgeIdle;
                     }
                   }
 
                   return (
-                    <div
-                      key={i}
+                    <motion.div
+                      key={`${currentQIndex}-${i}`}
+                      initial={enableSpring ? { opacity: 0, y: 18, scale: 0.97 } : false}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{
+                        delay: enableSpring ? 0.08 + i * 0.07 : 0,
+                        type: 'spring',
+                        stiffness: 260,
+                        damping: 22,
+                      }}
+                      whileHover={
+                        enableSpring && screenState === 'SHOW_QUESTION' && !isLocking
+                          ? { scale: 1.02, y: -2 }
+                          : undefined
+                      }
+                      whileTap={
+                        enableSpring && screenState === 'SHOW_QUESTION' && !isLocking
+                          ? { scale: 0.985 }
+                          : undefined
+                      }
                       onClick={() => handleSelectOption(i)}
-                      className={`relative rounded-3xl border-4 p-5 sm:p-6 lg:p-7 min-h-[96px] flex items-center justify-between transition-all duration-300 shadow-md select-none ${cardStyle}`}
+                      className={`relative rounded-3xl border-4 p-5 sm:p-7 min-h-[108px] flex items-center justify-between transition-colors duration-200 shadow-lg select-none ${cardStyle}`}
                     >
                       <div className="flex items-start gap-4 sm:gap-5 flex-1 min-w-0 mr-3">
-                        <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center font-black text-xl sm:text-2xl shrink-0 shadow-inner mt-0.5 ${badgeStyle}`}>
+                        <div className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center font-black text-2xl sm:text-3xl shrink-0 shadow-inner mt-0.5 ${badgeStyle}`}>
                           {String.fromCharCode(65 + i)}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-base sm:text-xl lg:text-2xl font-bold leading-relaxed break-words text-left">
-                            {opt}
+                          <div className="text-lg sm:text-2xl lg:text-[1.7rem] font-bold leading-relaxed break-words text-left">
+                            <RichMathText text={opt} inline />
                           </div>
                         </div>
                       </div>
@@ -936,31 +1195,49 @@ export default function PresentationScreen({
                           {statusTag}
                         </div>
                       )}
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
 
+              {/* Textbook Explanation Callout when answer is revealed */}
+              {screenState === 'SHOW_ANSWER' && currentQ.explanation && (
+                <motion.div
+                  initial={enableSpring ? { opacity: 0, y: 12 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  className={`mb-6 p-5 sm:p-6 rounded-3xl shadow-sm ${appTheme.explanationBox}`}
+                >
+                  <div className={`text-sm font-black uppercase tracking-wider mb-2 flex items-center gap-2 ${
+                    appTheme.isDark ? 'text-amber-300' : 'text-sky-700'
+                  }`}>
+                    <span>📘</span> Lời giải / Hướng dẫn chuẩn sách giáo khoa
+                  </div>
+                  <div className="text-base sm:text-lg lg:text-xl font-medium leading-relaxed">
+                    <RichMathText text={currentQ.explanation} />
+                  </div>
+                </motion.div>
+              )}
+
               {/* Action Bar (Lock Answer / Next Question) */}
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 bg-white/80 backdrop-blur-md p-3.5 sm:p-4 rounded-3xl shadow-sm border border-sky-100">
-                <div className="text-xs sm:text-sm font-bold text-slate-600">
+              <div className={`mt-6 flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl ${appTheme.stageActionBar}`}>
+                <div className="text-sm sm:text-base font-bold">
                   {screenState === 'SHOW_QUESTION' ? (
                     isLocking ? (
-                      <span className="text-amber-600 flex items-center gap-2 animate-pulse">
-                        <Sparkles size={16} /> Đang hồi hộp chốt đáp án...
+                      <span className="text-amber-500 flex items-center gap-2 animate-pulse">
+                        <Sparkles size={18} /> Đang hồi hộp chốt đáp án...
                       </span>
                     ) : selectedAnswer !== null ? (
-                      <span className="text-blue-600 flex items-center gap-1.5 font-bold">
-                        🎯 Đã chọn đáp án {String.fromCharCode(65 + selectedAnswer)}! Bấm &quot;CHỐT ĐÁP ÁN&quot; bên dưới:
+                      <span className={`flex items-center gap-2 font-extrabold ${appTheme.isDark ? 'text-amber-300' : 'text-blue-700'}`}>
+                        🎯 Đã chọn đáp án {String.fromCharCode(65 + selectedAnswer)}! Bấm &quot;CHỐT ĐÁP ÁN&quot; bên phải:
                       </span>
                     ) : (
-                      <span className="text-slate-500 flex items-center gap-1.5">
-                        👉 Click chọn một phương án A, B, C, D rồi bấm chốt đáp án:
+                      <span className={`flex items-center gap-2 ${appTheme.textSecondary}`}>
+                        👉 Bấm chọn một phương án A, B, C, D rồi nhấn CHỐT ĐÁP ÁN:
                       </span>
                     )
                   ) : (
-                    <span className="text-emerald-700 flex items-center gap-1.5 font-bold">
-                      <CheckCircle2 size={16} /> Đã công bố kết quả câu hỏi!
+                    <span className={`flex items-center gap-2 font-extrabold ${appTheme.isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                      <CheckCircle2 size={18} /> Đã công bố kết quả câu hỏi!
                     </span>
                   )}
                 </div>
@@ -970,9 +1247,9 @@ export default function PresentationScreen({
                     <button
                       onClick={handleRevealAnswer}
                       disabled={isLocking}
-                      className="px-8 py-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-2xl font-black text-lg sm:text-xl flex items-center transition shadow-lg shadow-orange-300 transform hover:scale-105 active:scale-95 disabled:opacity-50"
+                      className="vts-cta-shimmer px-9 py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-500 text-white rounded-2xl font-black text-lg sm:text-2xl flex items-center transition shadow-xl shadow-orange-500/35 transform hover:scale-105 active:scale-95 disabled:opacity-50 cursor-pointer"
                     >
-                      CHỐT ĐÁP ÁN <Play fill="currentColor" size={20} className="ml-2" />
+                      CHỐT ĐÁP ÁN <Play fill="currentColor" size={22} className="ml-2" />
                     </button>
                   ) : (
                     <>
@@ -981,21 +1258,23 @@ export default function PresentationScreen({
                           onClick={() => {
                             stopSpeaking();
                             stopFireworks();
+                            stopCountdown();
                             setCurrentQIndex((c) => c + 1);
                             setScreenState('IDLE');
                           }}
-                          className="px-8 py-3.5 bg-gradient-to-r from-sky-600 via-blue-600 to-cyan-600 hover:from-sky-700 hover:to-blue-700 text-white rounded-2xl font-black text-lg sm:text-xl flex items-center transition shadow-lg shadow-sky-300 transform hover:scale-105 active:scale-95"
+                          className="vts-cta-shimmer px-9 py-4 bg-gradient-to-r from-sky-500 via-blue-600 to-cyan-600 hover:from-sky-400 hover:to-cyan-500 text-white rounded-2xl font-black text-lg sm:text-2xl flex items-center transition shadow-xl shadow-sky-500/35 transform hover:scale-105 active:scale-95 cursor-pointer"
                         >
-                          CÂU TIẾP THEO <ArrowRight size={22} className="ml-2" />
+                          CÂU TIẾP THEO <ArrowRight size={24} className="ml-2" />
                         </button>
                       ) : (
                         <button
                           onClick={() => {
                             stopSpeaking();
                             stopFireworks();
+                            stopCountdown();
                             onBack();
                           }}
-                          className="px-8 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-2xl font-black text-lg sm:text-xl flex items-center transition shadow-lg shadow-emerald-300 transform hover:scale-105 active:scale-95"
+                          className="vts-cta-shimmer px-9 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white rounded-2xl font-black text-lg sm:text-2xl flex items-center transition shadow-xl shadow-emerald-500/35 transform hover:scale-105 active:scale-95 cursor-pointer"
                         >
                           KẾT THÚC BUỔI SINH HOẠT 🏆
                         </button>
@@ -1010,7 +1289,7 @@ export default function PresentationScreen({
       </main>
 
       {/* Required Footer Credit */}
-      <footer className="py-2.5 text-center text-xs font-semibold text-slate-500 tracking-wide select-none z-30 shrink-0 border-t border-sky-100 bg-white/40 backdrop-blur-sm">
+      <footer className={`py-3 text-center text-sm font-semibold tracking-wide select-none z-30 shrink-0 backdrop-blur-sm ${appTheme.stageFooter}`}>
         Được phát triển bởi Thầy Trịnh Tuấn Kiệt
       </footer>
     </div>

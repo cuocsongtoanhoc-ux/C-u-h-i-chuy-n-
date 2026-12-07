@@ -2,12 +2,18 @@
   "entities": {
     "session": {
       "title": "ThematicSession",
-      "description": "A thematic quiz session containing questions and classroom presentation configuration",
+      "description": "A thematic quiz session containing questions, STEM visuals, and classroom presentation configuration scoped strictly to one school",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "description": "Unique session ID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "description": "Unique isolated school identifier",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
@@ -41,7 +47,7 @@
         },
         "questions": {
           "type": "array",
-          "description": "Array of quiz questions"
+          "description": "Array of quiz questions (may include LaTeX math and structured visual diagrams)"
         },
         "selectionMode": {
           "type": "string",
@@ -51,6 +57,10 @@
         "classConfig": {
           "type": "object",
           "description": "Class configuration options"
+        },
+        "customStudents": {
+          "type": "array",
+          "description": "Optional list of named students"
         },
         "voicePref": {
           "type": "string",
@@ -64,7 +74,11 @@
   "firestore": {
     "/sessions/{sessionId}": {
       "schema": "session",
-      "description": "Synchronized thematic quiz sessions created by teachers"
+      "description": "Synchronized thematic quiz sessions belonging exclusively to the default school (THPT Võ Thị Sáu)"
+    },
+    "/schools/{schoolId}/sessions/{sessionId}": {
+      "schema": "session",
+      "description": "Strictly isolated per-school thematic quiz sessions so other schools never see or overwrite each other's data"
     }
   }
 }

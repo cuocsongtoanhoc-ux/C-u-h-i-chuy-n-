@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { playMagicWhoosh, playWinnerFanfare } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 // Coordinates for V - T - S side-by-side
 // Centered around: V (-260, 0), T (0, 0), S (+260, 0)
@@ -53,7 +54,25 @@ const ALL_LETTERS_POINTS = [
   { letter: 'S', points: S_POINTS, color: '#f43f5e' },
 ];
 
+// Orbital rings for custom schools
+const ORBIT_OUTER_POINTS = Array.from({ length: 16 }, (_, i) => {
+  const angle = (i / 16) * Math.PI * 2;
+  return { x: Math.round(Math.cos(angle) * 260), y: Math.round(Math.sin(angle) * 125) };
+});
+
+const ORBIT_INNER_POINTS = Array.from({ length: 12 }, (_, i) => {
+  const angle = -(i / 12) * Math.PI * 2;
+  return { x: Math.round(Math.cos(angle) * 155), y: Math.round(Math.sin(angle) * 85) };
+});
+
+const CUSTOM_ORBIT_GROUPS = [
+  { letter: 'O1', points: ORBIT_OUTER_POINTS, color: '#38bdf8' },
+  { letter: 'O2', points: ORBIT_INNER_POINTS, color: '#facc15' },
+  { letter: 'O3', points: ORBIT_OUTER_POINTS.slice().reverse(), color: '#f43f5e' },
+];
+
 export default function LuckyBalls({ targetName, onComplete }: { targetName: string; onComplete: () => void }) {
+  const { school } = useSchool();
   const [motionIndex, setMotionIndex] = useState(0);
   const [isFinishing, setIsFinishing] = useState(false);
 
@@ -93,11 +112,12 @@ export default function LuckyBalls({ targetName, onComplete }: { targetName: str
     };
   }, [onComplete]);
 
-  // Generate glowing balls distributed among V, T, and S
+  // Generate glowing balls distributed among V, T, and S (or orbital rings for custom schools)
   const ballsData = useMemo(() => {
+    const groups = school.isDefaultVTS ? ALL_LETTERS_POINTS : CUSTOM_ORBIT_GROUPS;
     const list = [];
     let id = 0;
-    ALL_LETTERS_POINTS.forEach((group, gIdx) => {
+    groups.forEach((group, gIdx) => {
       for (let i = 0; i < BALL_COUNT_PER_LETTER; i++) {
         list.push({
           id: id++,
@@ -110,7 +130,7 @@ export default function LuckyBalls({ targetName, onComplete }: { targetName: str
       }
     });
     return list;
-  }, []);
+  }, [school.isDefaultVTS]);
 
   return (
     <div className="relative w-full max-w-5xl h-[520px] flex flex-col items-center justify-center overflow-hidden bg-slate-950/80 rounded-[3rem] backdrop-blur-2xl shadow-2xl border-4 border-indigo-500/30 select-none">
@@ -119,73 +139,108 @@ export default function LuckyBalls({ targetName, onComplete }: { targetName: str
       
       {/* Subtle banner */}
       <div className="absolute top-6 flex items-center gap-2 px-5 py-1.5 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-amber-300 font-bold text-xs tracking-wider uppercase">
-        <span>✨</span> Quả Cầu May Mắn <span>✨</span>
+        <span>✨</span> Quả Cầu May Mắn {!school.isDefaultVTS ? `• ${school.fullName}` : ''} <span>✨</span>
       </div>
 
-      {/* SVG Letter Backdrop Traces: V - T - S all visible at once */}
+      {/* SVG Letter Backdrop Traces */}
       <div className="relative w-full h-[360px] flex items-center justify-center">
-        {/* Glow outlines for V, T, S */}
-        <svg className="absolute w-[800px] h-[320px] pointer-events-none overflow-visible">
-          <defs>
-            <filter id="glow-v" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="8" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-t" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="8" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-s" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="8" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
+        {school.isDefaultVTS ? (
+          <svg className="absolute w-[800px] h-[320px] pointer-events-none overflow-visible">
+            <defs>
+              <filter id="glow-v" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="8" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="glow-t" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="8" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="glow-s" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="8" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
 
-          {/* Center of SVG is (400, 160) */}
-          <g transform="translate(400, 160)">
-            {/* V Letter Path */}
-            <path
-              d="M -340 -130 L -260 130 L -180 -130"
-              fill="none"
-              stroke="#0284c7"
-              strokeWidth="10"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.4"
-              filter="url(#glow-v)"
-            />
-            {/* T Letter Path */}
-            <path
-              d="M -80 -130 L 80 -130 M 0 -130 L 0 130"
-              fill="none"
-              stroke="#eab308"
-              strokeWidth="10"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.4"
-              filter="url(#glow-t)"
-            />
-            {/* S Letter Path */}
-            <path
-              d="M 330 -125 C 260 -160 210 -80 260 -10 C 310 60 270 145 200 115"
-              fill="none"
-              stroke="#e11d48"
-              strokeWidth="10"
-              strokeLinecap="round"
-              opacity="0.4"
-              filter="url(#glow-s)"
-            />
-          </g>
-        </svg>
+            {/* Center of SVG is (400, 160) */}
+            <g transform="translate(400, 160)">
+              {/* V Letter Path */}
+              <path
+                d="M -340 -130 L -260 130 L -180 -130"
+                fill="none"
+                stroke="#0284c7"
+                strokeWidth="10"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.4"
+                filter="url(#glow-v)"
+              />
+              {/* T Letter Path */}
+              <path
+                d="M -80 -130 L 80 -130 M 0 -130 L 0 130"
+                fill="none"
+                stroke="#eab308"
+                strokeWidth="10"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.4"
+                filter="url(#glow-t)"
+              />
+              {/* S Letter Path */}
+              <path
+                d="M 330 -125 C 260 -160 210 -80 260 -10 C 310 60 270 145 200 115"
+                fill="none"
+                stroke="#e11d48"
+                strokeWidth="10"
+                strokeLinecap="round"
+                opacity="0.4"
+                filter="url(#glow-s)"
+              />
+            </g>
+          </svg>
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <svg className="w-[620px] h-[300px] overflow-visible">
+              <ellipse
+                cx="310"
+                cy="150"
+                rx="260"
+                ry="125"
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="3"
+                strokeDasharray="10 10"
+                opacity="0.35"
+              />
+              <ellipse
+                cx="310"
+                cy="150"
+                rx="155"
+                ry="85"
+                fill="none"
+                stroke="#facc15"
+                strokeWidth="3"
+                opacity="0.35"
+              />
+            </svg>
+            <div className="absolute text-center">
+              <div className="text-4xl sm:text-5xl font-black tracking-widest text-white/90 drop-shadow-[0_0_24px_rgba(56,189,248,0.65)]">
+                {school.shortCode}
+              </div>
+              <div className="text-xs font-bold uppercase tracking-wider text-sky-200/80 mt-1">
+                {school.fullName}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Dynamic Glowing Balls moving on all 3 letters simultaneously */}
         {ballsData.map((ball) => {

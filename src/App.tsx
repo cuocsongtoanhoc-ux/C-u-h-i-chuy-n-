@@ -3,19 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import SchoolLoginScreen from './components/SchoolLoginScreen';
 import SetupScreen from './components/SetupScreen';
 import PresentationScreen from './components/PresentationScreen';
-import { 
-  Question, 
-  ClassData, 
-  SelectionMode, 
-  ClassSelectionConfig, 
-  StudentItem 
+import StageEffectsOverlay from './components/StageEffectsOverlay';
+import {
+  Question,
+  ClassData,
+  SelectionMode,
+  ClassSelectionConfig,
+  StudentItem,
+  SchoolProfile,
 } from './types';
 import { VoiceGenderPreference } from './utils/speechHelper';
+import { SchoolProvider } from './context/SchoolContext';
+import { ThemeProvider, useAppTheme } from './context/ThemeContext';
+import {
+  loadActiveSchoolProfile,
+  saveActiveSchoolProfile,
+} from './utils/schoolProfile';
 
-export default function App() {
+function AppShell() {
+  const { theme } = useAppTheme();
+
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() =>
+    loadActiveSchoolProfile()
+  );
+  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(false);
+
   const [questions, setQuestions] = useState<Question[]>([]);
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('class_stt');
@@ -34,32 +50,90 @@ export default function App() {
     return 'aoede';
   });
   const [mode, setMode] = useState<'setup' | 'presentation'>('setup');
-  
+
+  // Keep browser tab title synced with active school
+  useEffect(() => {
+    if (hasEnteredPortal && schoolProfile.fullName) {
+      document.title = `Trình chiếu câu hỏi tương tác — ${schoolProfile.fullName}`;
+    } else {
+      document.title = 'Trình chiếu câu hỏi tương tác';
+    }
+  }, [hasEnteredPortal, schoolProfile.fullName]);
+
+  const handleEnterApp = (profile: SchoolProfile) => {
+    setSchoolProfile(profile);
+    saveActiveSchoolProfile(profile);
+    setHasEnteredPortal(true);
+    setMode('setup');
+  };
+
+  const handleReturnToPortal = () => {
+    setMode('setup');
+    setHasEnteredPortal(false);
+  };
+
+  if (!hasEnteredPortal) {
+    return (
+      <div className={`min-h-screen relative transition-colors duration-300 ${theme.pageCanvas}`}>
+        <StageEffectsOverlay />
+        <div className="relative z-10">
+          <SchoolLoginScreen
+            initialProfile={schoolProfile}
+            onEnterApp={handleEnterApp}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 font-sans selection:bg-amber-200">
-      {mode === 'setup' ? (
-        <SetupScreen 
-          onStart={(q, selMode, cfg, students, cList, voicePref) => {
-            setQuestions(q);
-            setSelectionMode(selMode);
-            setClassConfig(cfg);
-            setCustomStudents(students);
-            setClasses(cList);
-            setVoicePreference(voicePref);
-            setMode('presentation');
-          }}
-        />
-      ) : (
-        <PresentationScreen
-          questions={questions}
-          selectionMode={selectionMode}
-          classConfig={classConfig}
-          customStudents={customStudents}
-          classes={classes}
-          voicePreference={voicePreference}
-          onBack={() => setMode('setup')}
-        />
-      )}
-    </div>
+    <SchoolProvider
+      school={schoolProfile}
+      setSchool={(next) => {
+        setSchoolProfile(next);
+        saveActiveSchoolProfile(next);
+      }}
+      onReturnToPortal={handleReturnToPortal}
+    >
+      <div
+        key={schoolProfile.schoolId}
+        className={`min-h-screen relative font-sans selection:bg-amber-300 selection:text-slate-950 transition-colors duration-300 ${theme.pageCanvas}`}
+      >
+        <StageEffectsOverlay />
+        <div className="relative z-10">
+          {mode === 'setup' ? (
+            <SetupScreen
+              onStart={(q, selMode, cfg, students, cList, voicePref) => {
+                setQuestions(q);
+                setSelectionMode(selMode);
+                setClassConfig(cfg);
+                setCustomStudents(students);
+                setClasses(cList);
+                setVoicePreference(voicePref);
+                setMode('presentation');
+              }}
+            />
+          ) : (
+            <PresentationScreen
+              questions={questions}
+              selectionMode={selectionMode}
+              classConfig={classConfig}
+              customStudents={customStudents}
+              classes={classes}
+              voicePreference={voicePreference}
+              onBack={() => setMode('setup')}
+            />
+          )}
+        </div>
+      </div>
+    </SchoolProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppShell />
+    </ThemeProvider>
   );
 }

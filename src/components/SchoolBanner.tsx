@@ -1,4 +1,8 @@
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { ArrowLeftRight, Maximize2, Minimize2 } from 'lucide-react';
+import { useSchool } from '../context/SchoolContext';
+import { useAppTheme } from '../context/ThemeContext';
+import { getSchoolTheme } from '../utils/schoolProfile';
+import SchoolLogo from './SchoolLogo';
 
 interface SchoolBannerProps {
   compact?: boolean;
@@ -6,25 +10,39 @@ interface SchoolBannerProps {
   isFullScreen?: boolean;
 }
 
-export default function SchoolBanner({ 
+export default function SchoolBanner({
   compact = false,
   onToggleFullscreen,
-  isFullScreen = false
+  isFullScreen = false,
 }: SchoolBannerProps) {
+  const { school, onReturnToPortal } = useSchool();
+  const { theme: appTheme } = useAppTheme();
+  const schoolTheme = getSchoolTheme(school.accentTheme);
+
   if (compact) {
     return (
-      <div className="flex items-center gap-3 bg-white/90 backdrop-blur-md px-4 py-2 rounded-2xl shadow-sm border border-sky-100">
-        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-500 via-blue-600 to-cyan-400 p-[2px] shadow-sm shrink-0">
-          <div className="w-full h-full bg-white rounded-full flex items-center justify-center font-black text-sky-700 text-xs">
-            VTS
-          </div>
-        </div>
-        <div>
-          <h2 className="text-sm font-black text-sky-900 uppercase tracking-wide leading-tight">
-            TRƯỜNG THPT VÕ THỊ SÁU
+      <div
+        className={`flex items-center gap-3 backdrop-blur-md px-4 py-2 rounded-2xl shadow-sm border ${
+          appTheme.isDark
+            ? 'bg-white/10 border-white/20 text-white'
+            : `bg-white/95 ${schoolTheme.compactBorder}`
+        }`}
+      >
+        <SchoolLogo school={school} size="compact" showRibbon={false} />
+        <div className="min-w-0">
+          <h2
+            className={`text-sm sm:text-base font-black uppercase tracking-wide leading-tight truncate max-w-[280px] ${
+              appTheme.isDark ? 'text-white' : schoolTheme.compactText
+            }`}
+          >
+            {school.fullName}
           </h2>
-          <p className="text-[11px] text-sky-600 font-medium leading-none">
-            Sinh Hoạt Chuyên Đề & Trình Chiếu Tương Tác
+          <p
+            className={`text-xs font-semibold leading-tight truncate max-w-[280px] ${
+              appTheme.isDark ? 'text-amber-200/90' : schoolTheme.compactSubtext
+            }`}
+          >
+            Sinh Hoạt Chuyên Đề &amp; Trình Chiếu Tương Tác
           </p>
         </div>
       </div>
@@ -32,59 +50,74 @@ export default function SchoolBanner({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-r from-sky-500 via-blue-600 to-cyan-600 text-white shadow-xl border-4 border-sky-200/50 p-6 sm:p-8 mb-6 w-full">
+    <div
+      className={`relative overflow-hidden rounded-[2rem] bg-gradient-to-r ${schoolTheme.bannerGradient} text-white shadow-xl border-4 ${schoolTheme.bannerBorder} p-5 sm:p-7 mb-5 w-full`}
+    >
       {/* Decorative background rays & lights */}
-      <div className="absolute -right-10 -bottom-10 w-72 h-72 bg-cyan-300/25 rounded-full blur-2xl pointer-events-none" />
-      <div className="absolute left-1/4 -top-10 w-60 h-60 bg-sky-200/25 rounded-full blur-3xl pointer-events-none" />
+      <div className="vts-animate-float-slow absolute -right-10 -bottom-10 w-72 h-72 bg-white/15 rounded-full blur-2xl pointer-events-none" />
+      <div className="vts-animate-float-reverse absolute left-1/4 -top-10 w-60 h-60 bg-white/15 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
         {/* Left: School Emblem & Info */}
-        <div className="flex items-center gap-5 text-center md:text-left">
-          <div className="relative">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-cyan-200 via-white to-sky-100 p-1 shadow-2xl flex items-center justify-center shrink-0">
-              <div className="w-full h-full rounded-full bg-gradient-to-b from-sky-600 to-blue-800 flex flex-col items-center justify-center text-center border-2 border-white/60">
-                <span className="text-white text-xs font-black tracking-widest uppercase">THPT</span>
-                <span className="text-cyan-100 text-xs sm:text-sm font-extrabold tracking-tight uppercase leading-tight mt-0.5">VÕ THỊ SÁU</span>
-              </div>
-            </div>
-            {/* Small ribbon */}
-            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-white text-blue-900 text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-md whitespace-nowrap border border-sky-200">
-              THPT VTS
-            </div>
-          </div>
+        <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left flex-1 min-w-0">
+          <SchoolLogo school={school} size="banner" showRibbon={true} />
 
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-xs font-black tracking-wider uppercase mb-1 border border-white/30">
-              <span>🏫</span> TRƯỜNG THPT VÕ THỊ SÁU
+          <div className="min-w-0 flex-1">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-xs sm:text-sm font-extrabold tracking-wider uppercase mb-2 border border-white/30 max-w-full">
+              <span className="shrink-0">🏫</span>
+              <span className="truncate">
+                {school.fullName}
+                {school.location ? ` · ${school.location}` : ''}
+              </span>
             </div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-black text-white tracking-wide uppercase drop-shadow-md whitespace-normal lg:whitespace-nowrap">
+            <h1 className="text-2xl sm:text-3xl 2xl:text-4xl font-black text-white tracking-wide uppercase drop-shadow-md leading-tight [text-wrap:balance]">
               HỆ THỐNG TRÌNH CHIẾU SINH HOẠT CHUYÊN ĐỀ
             </h1>
-            <p className="text-sky-100 text-xs sm:text-sm md:text-base font-medium mt-1">
-              Vòng Quay May Mắn • Quả Cầu VTS • Đố Vui Có Thưởng • Sôi Động & Hào Hứng
-            </p>
+            {school.isDefaultVTS ? (
+              <p className="text-sky-100 text-sm sm:text-base font-semibold mt-2 leading-snug">
+                Vòng Quay May Mắn • Quả Cầu VTS • Đố Vui Có Thưởng • Sôi Động &amp; Hào Hứng
+              </p>
+            ) : (
+              <p className="text-white/95 text-sm sm:text-base font-semibold mt-2 leading-snug max-w-2xl">
+                {school.welcomeMessage}
+              </p>
+            )}
           </div>
         </div>
 
-        {/* Right: Architectural Badge & Fullscreen Toggle */}
-        <div className="flex items-center gap-3 flex-wrap justify-center shrink-0">
-          <div className="flex items-center gap-3.5 bg-white/15 backdrop-blur-md px-4 py-3 rounded-2xl border border-white/25 text-left shrink-0">
-            <div className="text-3xl sm:text-4xl">🏫</div>
+        {/* Right: Architectural Badge, Switch School & Fullscreen Toggle */}
+        <div className="flex items-center gap-2.5 flex-wrap justify-center xl:justify-end shrink-0">
+          <div className="flex items-center gap-3 bg-white/15 backdrop-blur-md px-4 py-3 rounded-2xl border border-white/25 text-left shrink-0">
+            <div className="text-3xl leading-none">🏫</div>
             <div>
-              <div className="text-xs text-cyan-200 font-bold uppercase tracking-wider">Mô Hình Hoạt Động</div>
-              <div className="text-sm sm:text-base font-black text-white">Toàn Trường & Từng Khối</div>
-              <div className="text-[11px] text-white/90">Khối 10 • Khối 11 • Khối 12</div>
+              <div className="text-xs text-white/85 font-bold uppercase tracking-wider">Mô Hình Hoạt Động</div>
+              <div className="text-sm sm:text-base font-black text-white whitespace-nowrap">Toàn Trường &amp; Từng Khối</div>
+              <div className="text-xs text-white/90 whitespace-nowrap font-medium">
+                {school.isDefaultVTS
+                  ? 'Khối 10 • Khối 11 • Khối 12'
+                  : `Kho riêng: ${school.shortCode}`}
+              </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onReturnToPortal}
+            className="px-4 py-3 bg-white/15 hover:bg-white/25 text-white font-bold rounded-2xl text-sm transition flex items-center gap-2 border border-white/30 backdrop-blur-md active:scale-95 whitespace-nowrap cursor-pointer"
+            title="Quay lại màn hình chọn trường để đổi tên trường hoặc logo"
+          >
+            <ArrowLeftRight size={17} />
+            <span>Đổi Trường</span>
+          </button>
 
           {onToggleFullscreen && (
             <button
               onClick={onToggleFullscreen}
-              className="px-4 py-3 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black rounded-2xl text-xs sm:text-sm transition flex items-center gap-2 shadow-lg shadow-amber-900/30 active:scale-95 whitespace-nowrap"
+              className="px-4 py-3 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black rounded-2xl text-sm transition flex items-center gap-2 shadow-lg shadow-amber-900/30 active:scale-95 whitespace-nowrap cursor-pointer"
               title={isFullScreen ? 'Thu nhỏ cửa sổ (F11)' : 'Bật Toàn Màn Hình để hình ảnh tràn đầy toàn bộ máy chiếu / màn hình'}
             >
               {isFullScreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-              <span>{isFullScreen ? 'Thu Nhỏ Màn Hình' : 'Toàn Màn Hình (F11)'}</span>
+              <span>{isFullScreen ? 'Thu Nhỏ' : 'Toàn Màn Hình (F11)'}</span>
             </button>
           )}
         </div>
@@ -92,4 +125,3 @@ export default function SchoolBanner({
     </div>
   );
 }
-

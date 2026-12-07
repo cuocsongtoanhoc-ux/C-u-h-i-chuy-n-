@@ -1,4 +1,4 @@
-import { Question } from '../types';
+import { Question, QuestionVisual } from '../types';
 
 /**
  * Ultra-forgiving parser for Vietnamese school quiz questions
@@ -9,6 +9,7 @@ import { Question } from '../types';
  * - Formats: "A.", "A:", "A)", "a.", "a)", "A/", "(A)"
  * - Answers: "Đáp án: A", "Đáp án A", "ĐA: A", "Đ/a: A", "Key: A", "Ans: A", "Chọn: A"
  * - Starred options: "*A.", "A.*", "A. ... (đúng)"
+ * - Textbook STEM visuals: "[HINH_VE: {...json...}]"
  */
 export function parseFlexibleQuestions(rawText: string): {
   questions: Question[];
@@ -27,6 +28,7 @@ export function parseFlexibleQuestions(rawText: string): {
   let curOptions: string[] = [];
   let curAnswerIndex = -1;
   let curExplanation = '';
+  let curVisual: QuestionVisual | undefined = undefined;
 
   const finalizeCurrentQuestion = () => {
     if (!curQuestionText.trim()) return;
@@ -53,12 +55,14 @@ export function parseFlexibleQuestions(rawText: string): {
       // Default to 0 if no answer specified
       const finalAns = curAnswerIndex >= 0 && curAnswerIndex < finalOptions.length ? curAnswerIndex : 0;
 
-      questions.push({
+      const built: Question = {
         question: cleanText,
         options: finalOptions,
         correctAnswer: finalAns,
-        explanation: curExplanation.trim() || undefined,
-      });
+      };
+      if (curExplanation.trim()) built.explanation = curExplanation.trim();
+      if (curVisual) built.visual = curVisual;
+      questions.push(built);
     } else if (cleanText.length > 5) {
       // Question had text but options failed to parse - try inline option regex extraction
       const inlineMatches = Array.from(
@@ -87,12 +91,14 @@ export function parseFlexibleQuestions(rawText: string): {
           .replace(/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+|\d+)[\.\:\)\-]?\s*/i, '')
           .trim();
 
-        questions.push({
+        const built: Question = {
           question: qBody || cleanText,
           options: extractedOpts.slice(0, 4),
           correctAnswer: detectedAns >= 0 ? detectedAns : (curAnswerIndex >= 0 ? curAnswerIndex : 0),
-          explanation: curExplanation.trim() || undefined,
-        });
+        };
+        if (curExplanation.trim()) built.explanation = curExplanation.trim();
+        if (curVisual) built.visual = curVisual;
+        questions.push(built);
       }
     }
 
@@ -101,6 +107,7 @@ export function parseFlexibleQuestions(rawText: string): {
     curOptions = [];
     curAnswerIndex = -1;
     curExplanation = '';
+    curVisual = undefined;
   };
 
   // Helper to detect if a line starts a new question
@@ -140,6 +147,20 @@ export function parseFlexibleQuestions(rawText: string): {
 
     if (!trimmed) {
       // Empty line - if curQuestion has text and 4 options, an empty line could separate questions
+      continue;
+    }
+
+    // Check if textbook STEM visual JSON tag line: [HINH_VE: {...}]
+    const visualMatch = trimmed.match(/^\[HINH_VE:\s*(\{.*\})\s*\]$/i);
+    if (visualMatch) {
+      try {
+        const parsedVisual = JSON.parse(visualMatch[1]);
+        if (parsedVisual && typeof parsedVisual === 'object' && typeof parsedVisual.type === 'string') {
+          curVisual = parsedVisual as QuestionVisual;
+        }
+      } catch {
+        // Ignore malformed visual JSON tag gracefully
+      }
       continue;
     }
 
@@ -269,7 +290,8 @@ export function formatQuestionsToManualText(questions: Question[]): string {
         .join('\n');
       const ansChar = letters[q.correctAnswer] || 'A';
       const expLine = q.explanation ? `\nGiải thích: ${q.explanation}` : '';
-      return `Câu ${idx + 1}: ${q.question}\n${opts}\nĐáp án: ${ansChar}${expLine}`;
+      const visualLine = q.visual ? `\n[HINH_VE: ${JSON.stringify(q.visual)}]` : '';
+      return `Câu ${idx + 1}: ${q.question}\n${opts}\nĐáp án: ${ansChar}${expLine}${visualLine}`;
     })
     .join('\n\n');
 }

@@ -47,6 +47,70 @@ async function callGeminiWithRetry(fn: () => Promise<any>, maxRetries = 3, initi
   }
 }
 
+const STEM_TEXTBOOK_GUIDELINES = `
+QUY TẮC TRÌNH BÀY CÔNG THỨC & HÌNH VẼ CHUẨN SÁCH GIÁO KHOA VIỆT NAM (TOÁN, LÝ, HÓA, SINH):
+1. Công thức Toán, Vật lí, Sinh học: BẮT BUỘC đặt trong cặp dấu $...$ (công thức cùng dòng) hoặc $$...$$ (công thức nổi bật). Dùng \\dfrac{a}{b} cho phân số, \\sqrt{...}, \\int_a^b, \\lim_{x \\to ...}, \\overrightarrow{AB}, \\widehat{ABC}, \\triangle ABC, \\mathbb{R}, \\infty, \\le, \\ge, \\neq.
+2. Công thức Hóa học & Phương trình phản ứng: dùng $\\ce{...}$ chuẩn mhchem (ví dụ: $\\ce{H2SO4}$, $\\ce{Ca(OH)2}$, $\\ce{Fe + 2HCl -> FeCl2 + H2 ^}$).
+3. Trường "visualJson" (tùy chọn — chỉ điền chuỗi JSON hợp lệ khi câu hỏi cần đồ thị, bảng xét dấu, bảng biến thiên, bảng thống kê, hình học phẳng, hình học không gian, diện tích hình phẳng, thể tích vật thể hoặc thể tích khối tròn xoay; để trống "" nếu không cần hình vẽ):
+   - Đồ thị hàm số (chuẩn SGK đường cong màu đỏ "#dc2626", tiệm cận nét liền xanh dương có nhãn phương trình):
+     {"type":"graph","title":"Đồ thị hàm số $y = \\\\dfrac{2x-1}{x+1}$","xRange":[-6,5],"yRange":[-3,5],"xTicks":[{"value":-1,"label":"-1"},{"value":0.5,"label":"\\\\dfrac{1}{2}"}],"yTicks":[{"value":-1,"label":"-1"},{"value":1,"label":"1"},{"value":2,"label":"2"}],"asymptotes":[{"type":"vertical","value":-1,"label":"x = -1"},{"type":"horizontal","value":2,"label":"y = 2"}],"functions":[{"expr":"(2*x-1)/(x+1)","label":"y = \\\\dfrac{2x-1}{x+1}","color":"#dc2626"}],"points":[{"x":-1,"y":2,"label":"I","isCenter":true}]}
+   - Bảng xét dấu (cells có độ dài 2*xValues.length - 1, vị trí chẵn ứng với xValues, vị trí lẻ ứng với dấu "+" hoặc "-"; dùng "||" cho không xác định):
+     {"type":"sign_table","title":"...","xValues":["-\\\\infty","-1","2","+\\\\infty"],"rows":[{"label":"f'(x)","cells":["","+","0","-","0","+",""]}]}
+   - Bảng biến thiên (chuẩn SGK khung mở, vạch đôi || liền mạch; derivativeCells dài 2*xValues.length - 1; variationNodes dài bằng xValues.length; dùng isAsymptote:true với leftValue/leftPos/rightValue/rightPos tại tiệm cận đứng):
+     {"type":"variation_table","title":"...","xValues":["-\\\\infty","0","2","+\\\\infty"],"derivativeLabel":"y'","derivativeCells":["","+","0","-","0","+",""],"functionLabel":"y","variationNodes":[{"value":"-\\\\infty","pos":"low"},{"value":"2","pos":"high"},{"value":"-2","pos":"low"},{"value":"+\\\\infty","pos":"high"}]}
+     Hoặc có tiệm cận đứng: {"type":"variation_table","title":"...","xValues":["-\\\\infty","-\\\\dfrac{3}{2}","+\\\\infty"],"derivativeLabel":"y'","derivativeCells":["","-","||","-",""],"functionLabel":"y","variationNodes":[{"value":"-\\\\dfrac{1}{2}","pos":"high"},{"value":"","pos":"mid","isAsymptote":true,"leftValue":"-\\\\infty","leftPos":"low","rightValue":"+\\\\infty","rightPos":"high"},{"value":"-\\\\dfrac{1}{2}","pos":"low"}]}
+   - Bảng thống kê: {"type":"stats_table","title":"...","headers":["Nhóm","$[10;20)$","$[20;30)$","$[30;40)$"],"tableRows":[["Tần số","5","12","8"]],"showBarChart":true}
+   - Hình học phẳng: {"type":"plane_geometry","title":"...","vertices":[{"id":"A","x":0,"y":3},{"id":"B","x":0,"y":0},{"id":"C","x":4,"y":0}],"segments":[{"from":"A","to":"B","label":"3"},{"from":"B","to":"C","label":"4"},{"from":"A","to":"C"}],"rightAngles":[{"vertex":"B","p1":"A","p2":"C"}]}
+   - Hình học không gian: {"type":"solid_geometry","title":"...","preset":"pyramid_SABCD"|"tetrahedron_SABC"|"prism_ABCA1B1C1"|"cube"|"cylinder"|"cone"|"sphere","dimensionLabels":{"h":"a\\\\sqrt{3}","r":"R"}}
+   - Hình phẳng giới hạn bởi các đường: {"type":"plane_region","title":"...","upperExpr":"-x^2 + 4*x","lowerExpr":"0","interval":[0,4],"intervalLabels":["0","4"],"xRange":[-1,5],"yRange":[-1,5],"upperLabel":"y = -x^2 + 4x"}
+   - Thể tích vật thể (thiết diện S(x)): {"type":"solid_volume","title":"...","intervalLabels":["0","2"],"crossSectionShape":"square"|"semicircle"|"triangle"|"rectangle","crossSectionLabel":"S(x) = 4 - x^2","volumeFormula":"V = \\\\int_0^2 S(x)\\\\,dx"}
+   - Thể tích vật thể tròn xoay: {"type":"revolution_volume","title":"...","profileExpr":"sqrt(x)","interval":[0,4],"intervalLabels":["0","4"],"profileLabel":"y = \\\\sqrt{x}","volumeFormula":"V = \\\\pi\\\\int_0^4 (\\\\sqrt{x})^2\\\\,dx"}
+`;
+
+function parseVisualJsonSafely(raw?: string): any | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.startsWith('{')) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string') {
+      return parsed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function hydrateQuestionsWithVisuals(rawQuestions: any[]): any[] {
+  if (!Array.isArray(rawQuestions)) return [];
+  return rawQuestions.map((q) => {
+    const { visualJson, ...rest } = q || {};
+    const visual = q?.visual || parseVisualJsonSafely(visualJson);
+    const cleaned: any = {
+      question: rest.question || '',
+      options: Array.isArray(rest.options) ? rest.options.slice(0, 4) : [],
+      correctAnswer: typeof rest.correctAnswer === 'number' ? rest.correctAnswer : 0,
+    };
+    if (rest.explanation) cleaned.explanation = rest.explanation;
+    if (visual) cleaned.visual = visual;
+    return cleaned;
+  });
+}
+
+function formatStandardQuestionsText(questions: any[]): string {
+  const letters = ['A', 'B', 'C', 'D'];
+  return questions
+    .map((q, idx) => {
+      const opts = (q.options || []).map((opt: string, oIdx: number) => `${letters[oIdx]}. ${opt}`).join('\n');
+      const ansChar = letters[q.correctAnswer] || 'A';
+      const expLine = q.explanation ? `\nGiải thích: ${q.explanation}` : '';
+      const visualLine = q.visual ? `\n[HINH_VE: ${JSON.stringify(q.visual)}]` : '';
+      return `Câu ${idx + 1}: ${q.question}\n${opts}\nĐáp án: ${ansChar}${expLine}${visualLine}`;
+    })
+    .join('\n\n');
+}
+
 app.post("/api/generate-questions", upload.single('file'), async (req, res) => {
   try {
     const prompt = req.body.prompt || "";
@@ -55,8 +119,14 @@ app.post("/api/generate-questions", upload.single('file'), async (req, res) => {
     let parts: any[] = [];
     
     // Instruction for the AI model
-    const instruction = `Tạo danh sách các câu hỏi trắc nghiệm dựa trên nội dung được cung cấp. 
-Yêu cầu trả về mảng các câu hỏi, mỗi câu có 'question' (nội dung câu hỏi), 'options' (mảng 4 đáp án), và 'correctAnswer' (chỉ số của đáp án đúng từ 0 đến 3).`;
+    const instruction = `Tạo danh sách các câu hỏi trắc nghiệm chuẩn sách giáo khoa Việt Nam dựa trên nội dung được cung cấp. 
+Yêu cầu trả về mảng các câu hỏi, mỗi câu có:
+- 'question' (nội dung câu hỏi)
+- 'options' (mảng đúng 4 đáp án)
+- 'correctAnswer' (chỉ số của đáp án đúng từ 0 đến 3)
+- 'explanation' (lời giải ngắn gọn chuẩn sách giáo khoa)
+- 'visualJson' (chuỗi JSON mô tả hình vẽ minh họa nếu câu hỏi cần đồ thị/bảng xét dấu/bảng biến thiên/bảng thống kê/hình học/diện tích/thể tích; ngược lại để chuỗi rỗng "").
+${STEM_TEXTBOOK_GUIDELINES}`;
 
     parts.push({ text: instruction });
     if (prompt) {
@@ -98,7 +168,9 @@ Yêu cầu trả về mảng các câu hỏi, mỗi câu có 'question' (nội d
                 type: Type.ARRAY, 
                 items: { type: Type.STRING } 
               },
-              correctAnswer: { type: Type.INTEGER }
+              correctAnswer: { type: Type.INTEGER },
+              explanation: { type: Type.STRING },
+              visualJson: { type: Type.STRING }
             },
             required: ["question", "options", "correctAnswer"]
           }
@@ -106,7 +178,8 @@ Yêu cầu trả về mảng các câu hỏi, mỗi câu có 'question' (nội d
       }
     }));
 
-    res.json(JSON.parse(response.text));
+    const parsed = JSON.parse(response.text);
+    res.json(hydrateQuestionsWithVisuals(parsed));
   } catch (error) {
     console.error("Error generating questions:", error);
     res.status(500).json({ error: "Failed to generate questions." });
@@ -236,33 +309,27 @@ app.post("/api/normalize-questions", upload.single('file'), async (req, res) => 
     }
 
     let parts: any[] = [];
-    const systemPrompt = `Bạn là trợ lý AI chuyên nghiệp về xử lý và chuẩn hóa đề thi trắc nghiệm tiếng Việt dành cho chương trình sinh hoạt dưới cờ trường THPT Võ Thị Sáu.
+    const systemPrompt = `Bạn là trợ lý AI chuyên nghiệp về xử lý và chuẩn hóa đề thi trắc nghiệm tiếng Việt chuẩn sách giáo khoa (bao gồm cả Toán, Vật lí, Hóa học, Sinh học và các môn xã hội).
 Nhiệm vụ của bạn:
-1. Đọc và phân tích kỹ văn bản hoặc tài liệu đính kèm (có thể là câu hỏi chưa đúng định dạng chuẩn, trích từ Word .doc/.docx, PDF đề thi, hoặc ảnh chụp tài liệu/sách).
+1. Đọc và phân tích kỹ văn bản hoặc tài liệu đính kèm (có thể là câu hỏi chưa đúng định dạng chuẩn, trích từ Word .doc/.docx, PDF đề thi, hoặc ảnh chụp tài liệu/sách có công thức toán/lý/hóa, đồ thị, bảng biến thiên, bảng xét dấu, bảng thống kê, hình học).
 2. Tách và chuẩn hóa TOÀN BỘ các câu hỏi trắc nghiệm sang định dạng CHUẨN XÁC bắt buộc của ứng dụng:
 
-Câu [Số thứ tự]: [Nội dung câu hỏi đầy đủ, sửa lỗi chính tả/gõ vần nếu có]
+Câu [Số thứ tự]: [Nội dung câu hỏi đầy đủ, sửa lỗi chính tả, chuyển mọi công thức sang LaTeX chuẩn SGK]
 A. [Nội dung phương án A]
 B. [Nội dung phương án B]
 C. [Nội dung phương án C]
 D. [Nội dung phương án D]
 Đáp án: [A hoặc B hoặc C hoặc D]
 
-Ví dụ chuẩn mẫu:
-Câu 1: Nữ anh hùng liệt sĩ Võ Thị Sáu sinh năm bao nhiêu?
-A. 1930
-B. 1933
-C. 1935
-D. 1940
-Đáp án: B
+${STEM_TEXTBOOK_GUIDELINES}
 
 Quy tắc chuẩn hóa nghiêm ngặt:
 - Mỗi câu hỏi BẮT BUỘC có đủ 4 phương án A, B, C, D (nếu đề gốc chỉ có 2-3 phương án, hãy tự động tạo thêm các phương án gây nhiễu hợp lý để đủ 4 lựa chọn).
 - Dòng 'Đáp án: X' là bắt buộc. Nếu đề có sẵn đáp án (khoanh tròn, gạch chân, hoặc có bảng đáp án), hãy trích đúng đáp án đó. Nếu đề chưa có đáp án, hãy suy luận đáp án chính xác nhất để điền vào.
-- Giữa các câu cách nhau 1 dòng trống.
+- Nếu câu hỏi hoặc ảnh đề thi có chứa đồ thị hàm số, bảng xét dấu, bảng biến thiên, bảng thống kê, hình học phẳng/không gian, hình phẳng hoặc thể tích vật thể tròn xoay, HÃY tạo "visualJson" chính xác nhất để hệ thống vẽ lại sắc nét chuẩn SGK!
 - Trả về định dạng JSON gồm:
-  + "standardText": chuỗi văn bản hoàn chỉnh đã chuẩn hóa (để người dùng có thể copy hoặc dán trực tiếp vào ô soạn thảo).
-  + "questions": mảng các câu hỏi [{ "question": string, "options": string[4], "correctAnswer": number (0-3), "explanation": string }].
+  + "standardText": chuỗi văn bản hoàn chỉnh đã chuẩn hóa.
+  + "questions": mảng các câu hỏi [{ "question": string, "options": string[4], "correctAnswer": number (0-3), "explanation": string, "visualJson": string }].
   + "detectedCount": tổng số câu hỏi tìm thấy.`;
 
     parts.push({ text: systemPrompt });
@@ -340,7 +407,8 @@ Quy tắc chuẩn hóa nghiêm ngặt:
                       items: { type: Type.STRING } 
                     },
                     correctAnswer: { type: Type.INTEGER },
-                    explanation: { type: Type.STRING }
+                    explanation: { type: Type.STRING },
+                    visualJson: { type: Type.STRING }
                   },
                   required: ["question", "options", "correctAnswer"]
                 }
@@ -352,7 +420,15 @@ Quy tắc chuẩn hóa nghiêm ngặt:
       }));
 
       const parsedResult = JSON.parse(response.text);
-      return res.json(parsedResult);
+      const hydratedQuestions = hydrateQuestionsWithVisuals(parsedResult.questions || []);
+      const standardText = hydratedQuestions.length > 0
+        ? formatStandardQuestionsText(hydratedQuestions)
+        : (parsedResult.standardText || '');
+      return res.json({
+        standardText,
+        questions: hydratedQuestions,
+        detectedCount: hydratedQuestions.length,
+      });
     } catch (aiError) {
       console.warn("Gemini normalize warning, using regex fallback:", aiError);
       if (rawText) {
@@ -668,26 +744,33 @@ try {
 
 app.post("/api/cloud-sync/save", (req, res) => {
   try {
-    const { syncKey, sessions, activeSession } = req.body;
+    const { syncKey, sessions, activeSession, schoolId } = req.body;
     if (!syncKey || !sessions) {
       return res.status(400).json({ error: "syncKey and sessions are required." });
     }
 
     const cleanKey = String(syncKey).trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '');
+    const isDefaultVts = !schoolId || schoolId === 'thpt_vo_thi_sau';
     const payload = {
       syncKey: cleanKey,
+      schoolId: schoolId || 'thpt_vo_thi_sau',
       updatedAt: Date.now(),
       sessions,
       activeSession
     };
 
     cloudSyncStore.set(cleanKey, payload);
-    cloudSyncStore.set('latest_school_session', payload);
+    // Only update global VTS latest fallback when saving for Trường THPT Võ Thị Sáu
+    if (isDefaultVts) {
+      cloudSyncStore.set('latest_school_session', payload);
+    }
 
     try {
       const filePath = path.join(CLOUD_SYNC_DIR, `${cleanKey}.json`);
       fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf-8');
-      fs.writeFileSync(path.join(CLOUD_SYNC_DIR, 'latest.json'), JSON.stringify(payload, null, 2), 'utf-8');
+      if (isDefaultVts) {
+        fs.writeFileSync(path.join(CLOUD_SYNC_DIR, 'latest.json'), JSON.stringify(payload, null, 2), 'utf-8');
+      }
     } catch (err) {
       console.warn('Local backup write notice:', err);
     }

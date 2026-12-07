@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { playMagicWhoosh, playTick, playWinnerFanfare } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 interface ChestProps {
   targetClass: string;
@@ -13,6 +14,7 @@ export default function MysteryChest({
   targetSTTorName,
   onComplete,
 }: ChestProps) {
+  const { school } = useSchool();
   const [highlightedChest, setHighlightedChest] = useState<number>(0);
   const [isOpening, setIsOpening] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -68,7 +70,7 @@ export default function MysteryChest({
 
       {/* Header Badge */}
       <div className="absolute top-6 px-6 py-2 rounded-full bg-amber-950/80 border border-amber-400 text-amber-300 font-extrabold text-sm tracking-wider uppercase backdrop-blur-md flex items-center gap-2">
-        <span>🎁</span> RƯƠNG BÍ ẨN MAY MẮN • THPT VÕ THỊ SÁU <span>🎁</span>
+        <span>🎁</span> RƯƠNG BÍ ẨN MAY MẮN • {school.fullName.toUpperCase()} <span>🎁</span>
       </div>
 
       {/* Chests Row */}

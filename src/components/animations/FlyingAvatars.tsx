@@ -19,6 +19,7 @@ import {
   playWinnerFanfare, 
   playTick 
 } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 interface FlyingAvatarsProps {
   targetName: string;
@@ -59,6 +60,7 @@ const AVATAR_CHARACTERS = [
 ];
 
 export default function FlyingAvatars({ targetName, onComplete }: FlyingAvatarsProps) {
+  const { school } = useSchool();
   const containerRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<'FLYING' | 'CATCHING' | 'CELEBRATING'>('FLYING');
   const [winner, setWinner] = useState<AvatarParticle | null>(null);
@@ -80,7 +82,7 @@ export default function FlyingAvatars({ targetName, onComplete }: FlyingAvatarsP
 
       initialParticles.push({
         id: i,
-        label: isTheWinner ? targetName : `VTS #${i + 1}`,
+        label: isTheWinner ? targetName : `${school.shortCode} #${i + 1}`,
         emoji: isTheWinner ? '👑' : char.emoji,
         bgColor: isTheWinner ? 'from-amber-400 via-yellow-400 to-orange-500' : char.bg,
         borderColor: isTheWinner ? 'border-yellow-200' : char.border,
@@ -103,7 +105,7 @@ export default function FlyingAvatars({ targetName, onComplete }: FlyingAvatarsP
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [targetName]);
+  }, [targetName, school.shortCode]);
 
   // Physics animation loop
   const [, setTick] = useState(0);

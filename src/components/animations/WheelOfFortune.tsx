@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { playTick, playWinnerFanfare } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 interface WheelProps {
   candidateList?: string[];
@@ -33,6 +34,7 @@ export default function WheelOfFortune({
   targetName, 
   onComplete 
 }: WheelProps) {
+  const { school } = useSchool();
   const [rotation, setRotation] = useState(0);
   const [isSpinning, setIsSpinning] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
@@ -221,8 +223,10 @@ export default function WheelOfFortune({
           
           {/* Center Hub */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 bg-gradient-to-br from-amber-300 via-yellow-400 to-amber-600 rounded-full shadow-[0_0_25px_rgba(0,0,0,0.5)] z-20 border-4 border-white flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full bg-slate-900 border-2 border-yellow-300 flex items-center justify-center shadow-inner">
-              <span className="text-yellow-400 font-black text-xs sm:text-sm text-center leading-tight">VTS<br/>2026</span>
+            <div className="w-16 h-16 rounded-full bg-slate-900 border-2 border-yellow-300 flex items-center justify-center shadow-inner px-1">
+              <span className="text-yellow-400 font-black text-xs sm:text-sm text-center leading-tight truncate max-w-full">
+                {school.shortCode}<br/>2026
+              </span>
             </div>
           </div>
         </motion.div>

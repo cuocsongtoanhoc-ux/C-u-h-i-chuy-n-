@@ -34,8 +34,9 @@ import {
   getStoredSyncKey,
   setStoredSyncKey
 } from '../utils/sessionStorage';
-import { auth, signOutUser } from '../lib/firebase';
+import { auth, signOutUser, deleteSessionFromCloud } from '../lib/firebase';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { useSchool } from '../context/SchoolContext';
 
 interface SavedSessionsModalProps {
   isOpen: boolean;
@@ -52,39 +53,46 @@ export default function SavedSessionsModal({
   onSelectSession,
   onSaveCurrentAsNew,
 }: SavedSessionsModalProps) {
-  const [sessions, setSessions] = useState<SavedSession[]>(() => getSavedSessions());
+  const { school } = useSchool();
+  const [sessions, setSessions] = useState<SavedSession[]>(() => getSavedSessions(school.schoolId));
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(() => auth.currentUser);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState<number | null>(() => getLastSyncTime());
-  const [syncKeyInput, setSyncKeyInput] = useState(() => getStoredSyncKey());
+  const [lastSyncTime, setLastSyncTime] = useState<number | null>(() => getLastSyncTime(school.schoolId));
+  const [syncKeyInput, setSyncKeyInput] = useState(() => getStoredSyncKey(school.schoolId));
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSessions(getSavedSessions(school.schoolId));
+    setLastSyncTime(getLastSyncTime(school.schoolId));
+    setSyncKeyInput(getStoredSyncKey(school.schoolId));
+  }, [school.schoolId, isOpen]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setCurrentUser(u);
-      if (u?.email) {
+      if (school.isDefaultVTS && u?.email) {
         setSyncKeyInput(u.email);
-        setStoredSyncKey(u.email);
+        setStoredSyncKey(u.email, school.schoolId);
       }
     });
     return () => unsub();
-  }, []);
+  }, [school.isDefaultVTS, school.schoolId]);
 
   if (!isOpen) return null;
 
   const refreshList = () => {
-    setSessions(getSavedSessions());
-    setLastSyncTime(getLastSyncTime());
+    setSessions(getSavedSessions(school.schoolId));
+    setLastSyncTime(getLastSyncTime(school.schoolId));
   };
 
   const handlePushToCloud = async () => {
     setIsSyncing(true);
-    setImportStatus('Đang tải dữ liệu chuyên đề lên đám mây...');
+    setImportStatus('Đang tải dữ liệu chuyên đề lên đám mây riêng của trường...');
     try {
-      const res = await pushSessionsToCloud(sessions, syncKeyInput);
+      const res = await pushSessionsToCloud(sessions, syncKeyInput, school.schoolId);
       setImportStatus(res.message);
       refreshList();
     } catch (e: any) {
@@ -97,13 +105,13 @@ export default function SavedSessionsModal({
 
   const handlePullFromCloud = async () => {
     setIsSyncing(true);
-    setImportStatus('Đang kết nối đám mây để tải câu hỏi và chuyên đề...');
+    setImportStatus('Đang kết nối đám mây riêng để tải câu hỏi và chuyên đề...');
     try {
-      const res = await pullSessionsFromCloud(syncKeyInput);
+      const res = await pullSessionsFromCloud(syncKeyInput, school.schoolId);
       setImportStatus(res.message);
       if (res.success) {
         setSessions(res.sessions);
-        setLastSyncTime(getLastSyncTime());
+        setLastSyncTime(getLastSyncTime(school.schoolId));
       }
     } catch (e: any) {
       setImportStatus(`Lỗi tải đám mây: ${e.message}`);
@@ -130,23 +138,24 @@ export default function SavedSessionsModal({
   });
 
   const handleDelete = (id: string) => {
-    const updated = deleteSession(id);
+    const updated = deleteSession(id, school.schoolId);
     setSessions(updated);
     setDeleteConfirmId(null);
+    deleteSessionFromCloud(id, school.schoolId).catch(() => {});
   };
 
   const handleDuplicate = (id: string) => {
-    const updated = duplicateSession(id);
+    const updated = duplicateSession(id, school.schoolId);
     setSessions(updated);
   };
 
   const handleExport = () => {
-    const jsonStr = exportSessionsToJSON();
+    const jsonStr = exportSessionsToJSON(school.schoolId);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `VTS_Danh_Sach_Chuyen_De_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${school.shortCode}_Danh_Sach_Chuyen_De_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -159,7 +168,7 @@ export default function SavedSessionsModal({
     reader.onload = (event) => {
       const content = event.target?.result as string;
       if (content) {
-        const res = importSessionsFromJSON(content);
+        const res = importSessionsFromJSON(content, school.schoolId);
         if (res.success) {
           refreshList();
           setImportStatus(`Đã nhập thành công ${res.count} chuyên đề mới!`);
@@ -203,7 +212,7 @@ export default function SavedSessionsModal({
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
                 Bộ Sưu Tập Chuyên Đề Sinh Hoạt
                 <span className="text-xs bg-amber-400 text-amber-950 font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                  THPT Võ Thị Sáu
+                  {school.fullName}
                 </span>
               </h2>
               <p className="text-xs sm:text-sm text-red-100 mt-0.5">
@@ -227,20 +236,20 @@ export default function SavedSessionsModal({
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-black text-sky-950 text-sm">Đồng Bộ Đám Mây Tự Động</span>
+                <span className="font-black text-sky-950 text-sm">Đồng Bộ Đám Mây Riêng Biệt</span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] border border-emerald-300">
-                  Đám Mây Sẵn Sàng (Không Cần Đăng Nhập)
+                  Kho dữ liệu riêng · {school.fullName}
                 </span>
               </div>
               <div className="text-slate-600 text-[11px] mt-0.5 flex items-center gap-2 flex-wrap">
                 <span className="flex items-center gap-1.5">
-                  Mã lớp/kênh đồng bộ:
+                  Mã kênh riêng:
                   <input
                     type="text"
                     value={syncKeyInput}
                     onChange={(e) => {
                       setSyncKeyInput(e.target.value);
-                      setStoredSyncKey(e.target.value);
+                      setStoredSyncKey(e.target.value, school.schoolId);
                     }}
                     className="px-2 py-0.5 bg-white border border-slate-300 rounded-md font-mono text-[11px] text-indigo-900 w-44 font-bold"
                     placeholder="Mã kênh đồng bộ"

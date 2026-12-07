@@ -2,44 +2,141 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Default deny all access unless explicitly granted
+    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
       return request.resource.data;
     }
 
-    function isValidSession(data) {
+    function existing() {
+      return resource.data;
+    }
+
+    function isAllowedSessionKeys(data) {
       return data.keys().hasAll(['id', 'title', 'createdAt', 'updatedAt', 'ownerId', 'questions']) &&
-             data.id is string && isValidId(data.id) &&
+             data.keys().hasOnly([
+               'id',
+               'schoolId',
+               'title',
+               'description',
+               'createdAt',
+               'updatedAt',
+               'ownerId',
+               'ownerEmail',
+               'questions',
+               'selectionMode',
+               'classConfig',
+               'customStudents',
+               'voicePref'
+             ]);
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidSession(data) {
+      return isAllowedSessionKeys(data) &&
+             isValidId(data.id) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+             isValidOptionalString(data, 'description', 1000) &&
              data.createdAt is number &&
              data.updatedAt is number &&
              data.ownerId is string && data.ownerId.size() <= 128 &&
-             data.questions is list && data.questions.size() <= 200;
+             isValidOptionalString(data, 'ownerEmail', 128) &&
+             isValidOptionalString(data, 'selectionMode', 64) &&
+             isValidOptionalString(data, 'voicePref', 64) &&
+             data.questions is list && data.questions.size() <= 200 &&
+             (!('customStudents' in data) || (data.customStudents is list && data.customStudents.size() <= 500));
     }
 
-    // Sessions collection for school-wide synchronization across all computers
+    // 1. Default school (THPT Võ Thị Sáu) collection — strictly isolated from other schools
     match /sessions/{sessionId} {
-      // Anyone with the app link can read the shared sessions so all school computers sync immediately
-      allow get, list: if true;
-      
-      // Allow create and update if session payload is structurally valid
+      allow get: if isValidId(sessionId) &&
+                    (!('schoolId' in existing()) || existing().schoolId == 'thpt_vo_thi_sau');
+
+      allow list: if !('schoolId' in existing()) || existing().schoolId == 'thpt_vo_thi_sau';
+
       allow create: if isValidId(sessionId) &&
                     isValidSession(incoming()) &&
-                    incoming().id == sessionId;
-                    
+                    incoming().id == sessionId &&
+                    (!('schoolId' in incoming()) || incoming().schoolId == 'thpt_vo_thi_sau');
+
       allow update: if isValidId(sessionId) &&
                     isValidSession(incoming()) &&
-                    incoming().id == sessionId;
-                    
-      allow delete: if request.auth != null;
+                    incoming().id == existing().id &&
+                    incoming().id == sessionId &&
+                    incoming().createdAt == existing().createdAt &&
+                    (!('schoolId' in incoming()) || incoming().schoolId == 'thpt_vo_thi_sau') &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'schoolId',
+                      'title',
+                      'description',
+                      'updatedAt',
+                      'ownerId',
+                      'ownerEmail',
+                      'questions',
+                      'selectionMode',
+                      'classConfig',
+                      'customStudents',
+                      'voicePref'
+                    ]);
+
+      allow delete: if request.auth != null && isValidId(sessionId);
+    }
+
+    // 2. Strictly isolated per-school subcollection for all other schools
+    match /schools/{schoolId}/sessions/{sessionId} {
+      allow get: if isValidId(schoolId) &&
+                    isValidId(sessionId) &&
+                    schoolId != 'thpt_vo_thi_sau' &&
+                    existing().schoolId == schoolId;
+
+      allow list: if isValidId(schoolId) &&
+                     schoolId != 'thpt_vo_thi_sau' &&
+                     existing().schoolId == schoolId;
+
+      allow create: if isValidId(schoolId) &&
+                    isValidId(sessionId) &&
+                    schoolId != 'thpt_vo_thi_sau' &&
+                    isValidSession(incoming()) &&
+                    incoming().id == sessionId &&
+                    'schoolId' in incoming() &&
+                    incoming().schoolId == schoolId;
+
+      allow update: if isValidId(schoolId) &&
+                    isValidId(sessionId) &&
+                    schoolId != 'thpt_vo_thi_sau' &&
+                    isValidSession(incoming()) &&
+                    incoming().id == existing().id &&
+                    incoming().id == sessionId &&
+                    incoming().schoolId == existing().schoolId &&
+                    incoming().schoolId == schoolId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'title',
+                      'description',
+                      'updatedAt',
+                      'ownerId',
+                      'ownerEmail',
+                      'questions',
+                      'selectionMode',
+                      'classConfig',
+                      'customStudents',
+                      'voicePref'
+                    ]);
+
+      allow delete: if request.auth != null &&
+                    isValidId(schoolId) &&
+                    isValidId(sessionId) &&
+                    existing().schoolId == schoolId;
     }
   }
 }

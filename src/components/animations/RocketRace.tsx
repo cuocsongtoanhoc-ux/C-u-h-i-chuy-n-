@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { playRocketBeep, playWinnerFanfare, playMagicWhoosh } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 interface RocketProps {
   targetClass: string;
@@ -13,6 +14,7 @@ export default function RocketRace({
   targetSTTorName,
   onComplete,
 }: RocketProps) {
+  const { school } = useSchool();
   const [countdown, setCountdown] = useState<number | null>(3);
   const [isFlying, setIsFlying] = useState(false);
   const [hasLanded, setHasLanded] = useState(false);
@@ -87,7 +89,7 @@ export default function RocketRace({
 
       {/* Header Badge */}
       <div className="absolute top-6 px-6 py-2 rounded-full bg-cyan-950/80 border border-cyan-400/40 text-cyan-300 font-extrabold text-sm tracking-wider uppercase backdrop-blur-md flex items-center gap-2">
-        <span>🚀</span> CHUYẾN TÀU VŨ TRỤ THPT VÕ THỊ SÁU <span>🚀</span>
+        <span>🚀</span> CHUYẾN TÀU VŨ TRỤ {school.fullName.toUpperCase()} <span>🚀</span>
       </div>
 
       {/* Countdown Stage */}

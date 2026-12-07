@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { Question } from '../types';
 import { parseFlexibleQuestions, formatQuestionsToManualText } from '../utils/questionParser';
+import RichMathText from './RichMathText';
+import MathVisualRenderer from './MathVisualRenderer';
 
 interface AIQuestionNormalizerProps {
   onApplyQuestions: (formattedText: string, questionsList: Question[]) => void;
@@ -205,7 +207,7 @@ export default function AIQuestionNormalizer({
       <div className="p-3.5 bg-gradient-to-r from-amber-50 via-sky-50 to-indigo-50 border border-sky-200/80 rounded-2xl flex items-start gap-2.5 text-xs text-slate-700">
         <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
         <div className="leading-relaxed">
-          <span className="font-bold text-slate-900">Tính năng AI Chuẩn Hóa Tự Động:</span> Dán văn bản câu hỏi thô từ bất kỳ nguồn nào hoặc tải tệp tài liệu (<span className="font-semibold text-blue-700">.doc, .docx, PDF</span> hoặc <span className="font-semibold text-emerald-700">Ảnh chụp đề thi</span>). Trợ lý AI sẽ tự động sắp xếp chuẩn từng câu, tạo đủ 4 đáp án A-B-C-D và tự động tìm đáp án chính xác.
+          <span className="font-bold text-slate-900">Tính năng AI Chuẩn Hóa Tự Động (Hỗ trợ chuẩn SGK Toán - Lý - Hóa - Sinh):</span> Dán văn bản câu hỏi thô hoặc tải tệp tài liệu (<span className="font-semibold text-blue-700">.doc, .docx, PDF</span> hoặc <span className="font-semibold text-emerald-700">Ảnh chụp đề thi</span>). Trợ lý AI sẽ tự động chuyển công thức sang chuẩn sách giáo khoa, tạo đồ thị/bảng biến thiên/hình vẽ minh họa (nếu có) và chuẩn hóa đủ 4 đáp án A-B-C-D.
         </div>
       </div>
 
@@ -414,14 +416,20 @@ C: Nhạc sĩ Phong Nhã   D: Nhạc sĩ Lưu Hữu Phước
               </button>
             </div>
           ) : (
-            <div className="max-h-64 overflow-y-auto space-y-2.5 pr-1">
+            <div className="max-h-80 overflow-y-auto space-y-2.5 pr-1">
               {resultQuestions.map((q, idx) => {
                 const letters = ['A', 'B', 'C', 'D'];
                 return (
-                  <div key={idx} className="p-3 bg-white border border-slate-200 rounded-2xl text-xs space-y-1.5 shadow-xs">
-                    <p className="font-bold text-slate-900">
-                      Câu {idx + 1}: {q.question}
-                    </p>
+                  <div key={idx} className="p-3 bg-white border border-slate-200 rounded-2xl text-xs space-y-2 shadow-xs">
+                    <div className="font-bold text-slate-900 leading-relaxed">
+                      <span className="text-sky-700 mr-1">Câu {idx + 1}:</span>
+                      <RichMathText text={q.question} inline />
+                    </div>
+                    {q.visual && (
+                      <div className="pt-1">
+                        <MathVisualRenderer visual={q.visual} compact />
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                       {q.options.map((opt, oIdx) => {
                         const isCorrect = oIdx === q.correctAnswer;
@@ -434,17 +442,25 @@ C: Nhạc sĩ Phong Nhã   D: Nhạc sĩ Lưu Hữu Phước
                                 : 'bg-slate-50 text-slate-700 border-slate-200'
                             }`}
                           >
-                            <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black ${
+                            <span className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black shrink-0 ${
                               isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
                             }`}>
                               {letters[oIdx]}
                             </span>
-                            <span className="truncate">{opt}</span>
+                            <span className="break-words leading-snug">
+                              <RichMathText text={opt} inline />
+                            </span>
                             {isCorrect && <Check size={13} className="ml-auto text-emerald-600 shrink-0" />}
                           </div>
                         );
                       })}
                     </div>
+                    {q.explanation && (
+                      <div className="pt-1 text-[11px] text-sky-800 bg-sky-50/70 px-2.5 py-1.5 rounded-xl border border-sky-100">
+                        <span className="font-bold">Giải thích: </span>
+                        <RichMathText text={q.explanation} inline />
+                      </div>
+                    )}
                   </div>
                 );
               })}

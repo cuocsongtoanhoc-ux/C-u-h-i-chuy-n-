@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { motion } from 'motion/react';
 import { playTick, playWinnerFanfare } from '../../utils/soundFx';
+import { useSchool } from '../../context/SchoolContext';
 
 interface SlotProps {
   candidateClasses?: string[];
@@ -21,6 +22,7 @@ export default function SlotMachine({
   targetSTTorName,
   onComplete,
 }: SlotProps) {
+  const { school } = useSchool();
   const [reel1Spinning, setReel1Spinning] = useState(true);
   const [reel2Spinning, setReel2Spinning] = useState(true);
   const [displayClass, setDisplayClass] = useState(candidateClasses[0] || '10A1');
@@ -99,7 +101,7 @@ export default function SlotMachine({
         <div className="text-center mb-6">
           <span className="inline-block px-8 py-2 rounded-full bg-slate-900 border-2 border-yellow-300 shadow-inner">
             <h2 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-200 to-yellow-400 tracking-widest uppercase">
-              🎰 VTS JACKPOT ROLLER 🎰
+              🎰 {school.shortCode} JACKPOT ROLLER 🎰
             </h2>
           </span>
         </div>

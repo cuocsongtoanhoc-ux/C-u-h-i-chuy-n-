@@ -275,6 +275,112 @@ function playClientGoogleTTS(text: string, options: SpeakOptions) {
 }
 
 /**
+ * Convert LaTeX math, physics, and chemistry expressions into natural Vietnamese speech
+ * so TTS never reads raw backslashes or braces aloud.
+ */
+export function sanitizeMathForSpeech(raw: string): string {
+  if (!raw) return '';
+  let text = raw;
+
+  // Strip any serialized visual tag if accidentally present
+  text = text.replace(/\[HINH_VE:[\s\S]*?\]/gi, ' ');
+
+  // Strip chemistry \ce{...} wrapper and normalize reaction arrows
+  text = text.replace(/\\ce\{([^}]*)\}/g, (_m, inner) => {
+    return inner
+      .replace(/->\[[^\]]*\]/g, ' tạo thành ')
+      .replace(/<=>/g, ' thuận nghịch ')
+      .replace(/->/g, ' tạo thành ')
+      .replace(/\^/g, '')
+      .replace(/_/g, '');
+  });
+
+  // Fractions: \dfrac{a}{b} or \frac{a}{b}
+  for (let i = 0; i < 3; i++) {
+    text = text.replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 phần $2');
+  }
+
+  // Roots: \sqrt[n]{x} and \sqrt{x}
+  text = text.replace(/\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g, 'căn bậc $1 của $2');
+  text = text.replace(/\\sqrt\{([^{}]+)\}/g, 'căn bậc hai của $1');
+
+  // Integrals and limits
+  text = text.replace(/\\int_\{?([^}\s^]+)\}?\^\{?([^}\s]+)\}?/g, 'tích phân từ $1 đến $2 của ');
+  text = text.replace(/\\int/g, 'tích phân của ');
+  text = text.replace(/\\lim_\{([^}]+)\}/g, 'giới hạn khi $1 của ');
+
+  // Vectors & angles
+  text = text.replace(/\\(?:over)?(?:right)?(?:arrow|vec)\{([^{}]+)\}/g, 'vectơ $1');
+  text = text.replace(/\\widehat\{([^{}]+)\}/g, 'góc $1');
+  text = text.replace(/\\overline\{([^{}]+)\}/g, '$1');
+
+  // Common LaTeX symbols & functions
+  const replacements: Array<[RegExp, string]> = [
+    [/\\infty/g, ' vô cùng '],
+    [/\\pi\b/g, ' pi '],
+    [/\\alpha\b/g, ' an-pha '],
+    [/\\beta\b/g, ' bê-ta '],
+    [/\\gamma\b/g, ' gam-ma '],
+    [/\\Delta\b/g, ' đen-ta '],
+    [/\\delta\b/g, ' đen-ta '],
+    [/\\omega\b/g, ' ô-mê-ga '],
+    [/\\Omega\b/g, ' ôm '],
+    [/\\lambda\b/g, ' lam-đa '],
+    [/\\varphi\b|\\phi\b/g, ' phi '],
+    [/\\theta\b/g, ' thê-ta '],
+    [/\\mu\b/g, ' muy '],
+    [/\\le(?:q)?\b/g, ' nhỏ hơn hoặc bằng '],
+    [/\\ge(?:q)?\b/g, ' lớn hơn hoặc bằng '],
+    [/\\ne(?:q)?\b/g, ' khác '],
+    [/\\approx\b/g, ' xấp xỉ '],
+    [/\\pm\b/g, ' cộng trừ '],
+    [/\\times\b|\\cdot\b/g, ' nhân '],
+    [/\\div\b/g, ' chia '],
+    [/\\in\b/g, ' thuộc '],
+    [/\\notin\b/g, ' không thuộc '],
+    [/\\cup\b/g, ' hợp '],
+    [/\\cap\b/g, ' giao '],
+    [/\\Rightarrow\b/g, ' suy ra '],
+    [/\\Leftrightarrow\b/g, ' tương đương '],
+    [/\\to\b|\\rightarrow\b/g, ' tiến tới '],
+    [/\\perp\b/g, ' vuông góc '],
+    [/\\parallel\b/g, ' song song '],
+    [/\\triangle\b/g, ' tam giác '],
+    [/\\angle\b/g, ' góc '],
+    [/\\circ\b/g, ' độ '],
+    [/\\sin\b/g, ' sin '],
+    [/\\cos\b/g, ' cốt '],
+    [/\\tan\b/g, ' tang '],
+    [/\\cot\b/g, ' cô-tang '],
+    [/\\ln\b/g, ' lô-ga-rít tự nhiên của '],
+    [/\\log\b/g, ' lô-ga-rít '],
+    [/\\left|\\right|\\displaystyle|\\mathrm|\\text(?:bf|it)?|\\mathbb|\\mathbf|\\mathit|\\,/g, ' '],
+  ];
+  for (const [re, rep] of replacements) {
+    text = text.replace(re, rep);
+  }
+
+  // Exponents & subscripts
+  text = text.replace(/\^\{2\}|\^2\b/g, ' bình phương');
+  text = text.replace(/\^\{3\}|\^3\b/g, ' lập phương');
+  text = text.replace(/\^\{([^{}]+)\}/g, ' mũ $1');
+  text = text.replace(/\^(-?\d+)/g, ' mũ $1');
+  text = text.replace(/_\{([^{}]+)\}/g, ' $1');
+  text = text.replace(/_([a-zA-Z0-9])/g, ' $1');
+
+  // Remove LaTeX delimiters and leftover braces/backslashes
+  text = text
+    .replace(/\$\$|\$/g, ' ')
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, ' ')
+    .replace(/[{}]/g, ' ')
+    .replace(/\\[a-zA-Z]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return text;
+}
+
+/**
  * Pre-fetch TTS audio in the background before it is needed on screen.
  * Once pre-fetched, speakQuestion() will play instantly (0ms latency, truly simultaneous with visual updates).
  */
@@ -282,7 +388,7 @@ export async function prefetchSpeech(
   text: string,
   options: { genderPreference?: VoiceGenderPreference; questionIndex?: number; rate?: number } = {}
 ): Promise<void> {
-  const trimmed = text.trim();
+  const trimmed = sanitizeMathForSpeech(text);
   if (!trimmed || typeof window === 'undefined') return;
 
   const targetVoice = resolveGeminiVoiceName(options.genderPreference, options.questionIndex ?? 0);
@@ -324,7 +430,7 @@ export function speakQuestion(text: string, options: SpeakOptions = {}) {
   stopSpeaking();
   unlockAudio();
 
-  const trimmed = text.trim();
+  const trimmed = sanitizeMathForSpeech(text);
   if (!trimmed) return;
 
   // If user explicitly selected browser-only voice
@@ -511,11 +617,11 @@ export function buildMCQuestionScript(
 
   return (
     `${intro} ` +
-    `${question}. ` +
-    `Phương án A: ${options[0]}. ` +
-    `Phương án B: ${options[1]}. ` +
-    `Phương án C: ${options[2]}. ` +
-    `Và phương án D: ${options[3]}. ` +
+    `${sanitizeMathForSpeech(question)}. ` +
+    `Phương án A: ${sanitizeMathForSpeech(options[0] || '')}. ` +
+    `Phương án B: ${sanitizeMathForSpeech(options[1] || '')}. ` +
+    `Phương án C: ${sanitizeMathForSpeech(options[2] || '')}. ` +
+    `Và phương án D: ${sanitizeMathForSpeech(options[3] || '')}. ` +
     `Xin mời học sinh đưa ra lựa chọn!`
   );
 }
@@ -527,9 +633,10 @@ export function buildMCCelebrationScript(
   optionContent: string,
   variant: number = 0
 ): string {
+  const cleanOpt = sanitizeMathForSpeech(optionContent);
   const cheers = [
-    `Hoan hô! Xin chúc mừng bạn đã xuất sắc trả lời hoàn toàn chính xác! Đáp án đúng chính là phương án ${optionLetter}: ${optionContent}! Cả trường hãy dành một tràng pháo tay thật giòn giã chúc mừng bạn nào!`,
-    `Chính xác tuyệt đối! Xin chúc mừng bạn và tập thể lớp đã giành được điểm số với đáp án ${optionLetter}: ${optionContent}! Một tràng pháo tay thật lớn từ toàn trường nào!`,
+    `Hoan hô! Xin chúc mừng bạn đã xuất sắc trả lời hoàn toàn chính xác! Đáp án đúng chính là phương án ${optionLetter}: ${cleanOpt}! Cả trường hãy dành một tràng pháo tay thật giòn giã chúc mừng bạn nào!`,
+    `Chính xác tuyệt đối! Xin chúc mừng bạn và tập thể lớp đã giành được điểm số với đáp án ${optionLetter}: ${cleanOpt}! Một tràng pháo tay thật lớn từ toàn trường nào!`,
     `Tuyệt vời! Một câu trả lời hoàn toàn chính xác! Phương án đúng là ${optionLetter}. Chúc mừng bạn đã hoàn thành xuất sắc thử thách!`,
   ];
   const idx = Math.abs(variant) % cheers.length;
@@ -543,9 +650,10 @@ export function buildMCEncouragementScript(
   correctOptionContent: string,
   variant: number = 0
 ): string {
+  const cleanOpt = sanitizeMathForSpeech(correctOptionContent);
   const encouragements = [
-    `Rất tiếc! Câu trả lời vừa rồi chưa chính xác. Đáp án đúng của câu này là phương án ${correctOptionLetter}: ${correctOptionContent}. Nhưng không sao cả, bạn đã rất tự tin và nỗ lực hết mình! Cả trường hãy dành một tràng pháo tay thật lớn để động viên bạn nhé!`,
-    `Ôi, tiếc quá! Lựa chọn vừa rồi chưa đúng rồi. Đáp án chính xác phải là phương án ${correctOptionLetter}: ${correctOptionContent}. Đừng buồn nhé, bạn đã rất dũng cảm tham gia! Hãy cùng vỗ tay thật lớn cổ vũ cho bạn nào!`,
+    `Rất tiếc! Câu trả lời vừa rồi chưa chính xác. Đáp án đúng của câu này là phương án ${correctOptionLetter}: ${cleanOpt}. Nhưng không sao cả, bạn đã rất tự tin và nỗ lực hết mình! Cả trường hãy dành một tràng pháo tay thật lớn để động viên bạn nhé!`,
+    `Ôi, tiếc quá! Lựa chọn vừa rồi chưa đúng rồi. Đáp án chính xác phải là phương án ${correctOptionLetter}: ${cleanOpt}. Đừng buồn nhé, bạn đã rất dũng cảm tham gia! Hãy cùng vỗ tay thật lớn cổ vũ cho bạn nào!`,
     `Câu trả lời chưa đúng rồi! Đáp án chính xác là phương án ${correctOptionLetter}. Dù sao bạn cũng đã rất cố gắng và xuất sắc vượt qua vòng chọn ngẫu nhiên. Xin một tràng pháo tay động viên cho tinh thần tuyệt vời này!`,
   ];
   const idx = Math.abs(variant) % encouragements.length;
