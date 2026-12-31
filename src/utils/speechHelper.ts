@@ -1,7 +1,9 @@
-export type VoiceGenderPreference = 
-  | 'mc_energetic' 
-  | 'female' 
-  | 'male' 
+import { Question } from '../types';
+
+export type VoiceGenderPreference =
+  | 'mc_energetic'
+  | 'female'
+  | 'male'
   | 'alternate'
   | 'aoede'
   | 'puck'
@@ -9,41 +11,116 @@ export type VoiceGenderPreference =
   | 'zephyr'
   | 'browser';
 
-let currentAudio: HTMLAudioElement | null = null;
+// Single shared HTMLAudioElement prevents Chromium WebMediaPlayer exhaustion & renderer hangs
+let sharedAudioEl: HTMLAudioElement | null = null;
 let currentUtterance: SpeechSynthesisUtterance | null = null;
 let hasUnlockedAudio = false;
+let activePlaybackToken = 0;
+let activeTimeoutId: ReturnType<typeof setTimeout> | null = null;
 
-// Audio queue state for client-side streaming Google TTS
 interface ClientAudioQueue {
   chunks: string[];
   currentIndex: number;
   options: SpeakOptions;
   isCancelled: boolean;
-  activeAudio: HTMLAudioElement | null;
+  token: number;
 }
 let activeClientQueue: ClientAudioQueue | null = null;
 
-// Cross-device audio unlocker ensuring audio plays on any other computer without autoplay restrictions
-export function unlockAudio() {
-  if (typeof window === 'undefined') return;
-  try {
-    const silentAudio = new Audio();
-    // 1-sample silent WAV to unlock HTML5 audio on mobile/classroom computers
-    silentAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-    silentAudio.volume = 0.01;
-    silentAudio.play().then(() => {
-      hasUnlockedAudio = true;
-    }).catch(() => {});
+const TTS_CACHE_STORAGE_NAME = 'vts-tts-audio-v1';
+const MAX_IN_MEMORY_AUDIO_BLOBS = 40;
+// Store Blob URLs (NOT HTMLAudioElement instances!) so prefetching creates ZERO extra WebMediaPlayers
+const audioBlobUrlCache = new Map<string, string>();
+const prefetchPendingKeys = new Set<string>();
 
-    // Also unlock Web Audio AudioContext if available
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioCtx) {
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
+function getSharedAudioElement(): HTMLAudioElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = 'auto';
+  }
+  return sharedAudioEl;
+}
+
+function detachSharedAudioHandlers(audio: HTMLAudioElement) {
+  audio.onplay = null;
+  audio.onended = null;
+  audio.onerror = null;
+}
+
+function storeBlobUrlInMemory(cacheKey: string, blob: Blob): string {
+  const existing = audioBlobUrlCache.get(cacheKey);
+  if (existing) {
+    // Refresh LRU order
+    audioBlobUrlCache.delete(cacheKey);
+    audioBlobUrlCache.set(cacheKey, existing);
+    return existing;
+  }
+
+  while (audioBlobUrlCache.size >= MAX_IN_MEMORY_AUDIO_BLOBS) {
+    const oldestKey = audioBlobUrlCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestUrl = audioBlobUrlCache.get(oldestKey);
+    if (oldestUrl) {
+      try {
+        URL.revokeObjectURL(oldestUrl);
+      } catch {}
     }
-  } catch {}
+    audioBlobUrlCache.delete(oldestKey);
+  }
+
+  const blobUrl = URL.createObjectURL(blob);
+  audioBlobUrlCache.set(cacheKey, blobUrl);
+  return blobUrl;
+}
+
+async function readAudioFromCacheApi(audioUrl: string): Promise<Blob | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await caches.open(TTS_CACHE_STORAGE_NAME);
+    const matched = await cache.match(audioUrl);
+    if (!matched) return null;
+    const blob = await matched.blob();
+    if (!blob || blob.size === 0 || blob.type.includes('html')) return null;
+    return blob;
+  } catch {
+    return null;
+  }
+}
+
+async function writeAudioToCacheApi(audioUrl: string, response: Response): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await caches.open(TTS_CACHE_STORAGE_NAME);
+    await cache.put(audioUrl, response);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+// One-time audio unlocker (never allocates multiple Audio elements or AudioContexts)
+export function unlockAudio() {
+  if (typeof window === 'undefined' || hasUnlockedAudio) return;
+  hasUnlockedAudio = true;
+
+  try {
+    const audio = getSharedAudioElement();
+    if (audio && !audio.src) {
+      audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+      audio.volume = 0.01;
+      audio
+        .play()
+        .then(() => {
+          audio.pause();
+          audio.volume = 1;
+        })
+        .catch(() => {
+          audio.volume = 1;
+        });
+    }
+  } catch {
+    // ignore autoplay restriction
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -59,38 +136,45 @@ if (typeof window !== 'undefined') {
 export function getVietnameseVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   const voices = window.speechSynthesis.getVoices();
-  // STRICT: Only voices whose language tag is explicitly Vietnamese (vi, vi-VN, vi_VN)
-  // NEVER match English voices that might contain "Vietnam" in their text/descriptions
   const viVoices = voices.filter((v) => {
     const lang = (v.lang || '').toLowerCase().replace('_', '-');
     return lang === 'vi' || lang.startsWith('vi-');
   });
 
-  // Sort natural/neural voices first (e.g. Microsoft HoaiMy Online, Google Tiếng Việt)
   return viVoices.sort((a, b) => {
-    const aScore = (a.name.includes('Natural') ? 10 : 0) + (a.name.includes('Online') ? 5 : 0) + (a.name.includes('Google') ? 3 : 0);
-    const bScore = (b.name.includes('Natural') ? 10 : 0) + (b.name.includes('Online') ? 5 : 0) + (b.name.includes('Google') ? 3 : 0);
+    const aScore =
+      (a.name.includes('Natural') ? 10 : 0) +
+      (a.name.includes('Online') ? 5 : 0) +
+      (a.name.includes('Google') ? 3 : 0);
+    const bScore =
+      (b.name.includes('Natural') ? 10 : 0) +
+      (b.name.includes('Online') ? 5 : 0) +
+      (b.name.includes('Google') ? 3 : 0);
     return bScore - aScore;
   });
 }
 
 export function stopSpeaking() {
+  activePlaybackToken++;
+
+  if (activeTimeoutId) {
+    clearTimeout(activeTimeoutId);
+    activeTimeoutId = null;
+  }
+
   // 1. Cancel active client TTS queue
   if (activeClientQueue) {
     activeClientQueue.isCancelled = true;
-    if (activeClientQueue.activeAudio) {
-      activeClientQueue.activeAudio.pause();
-      activeClientQueue.activeAudio.src = '';
-    }
     activeClientQueue = null;
   }
 
-  // 2. Stop audio element
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
-    currentAudio.src = '';
-    currentAudio = null;
+  // 2. Pause and detach handlers on shared audio element (no new WebMediaPlayer created)
+  if (sharedAudioEl) {
+    detachSharedAudioHandlers(sharedAudioEl);
+    try {
+      sharedAudioEl.pause();
+      sharedAudioEl.currentTime = 0;
+    } catch {}
   }
 
   // 3. Stop speech synthesis
@@ -115,38 +199,36 @@ export function resolveGeminiVoiceName(pref?: VoiceGenderPreference, qIndex: num
   switch (pref) {
     case 'puck':
     case 'male':
-      return 'Puck'; // MC Nam Sôi Động, hào hứng
+      return 'Puck';
     case 'kore':
-      return 'Kore'; // MC Nữ Tươi Sáng
+      return 'Kore';
     case 'zephyr':
-      return 'Zephyr'; // MC Nam Nhanh Nhẹn, bản lĩnh
+      return 'Zephyr';
     case 'alternate':
-      return qIndex % 2 === 0 ? 'Aoede' : 'Puck'; // Luân phiên
+      return qIndex % 2 === 0 ? 'Aoede' : 'Puck';
     case 'aoede':
     case 'female':
     case 'mc_energetic':
     default:
-      return 'Aoede'; // MC Nữ Thanh Thoát, trong trẻo, tràn đầy năng lượng
+      return 'Aoede';
   }
 }
 
-// Client-side in-memory audio pre-fetch cache for instantaneous (0ms) speech playback
-const audioPreloadCache = new Map<string, HTMLAudioElement>();
-const prefetchPendingKeys = new Set<string>();
-
 export function clearAudioCache() {
-  audioPreloadCache.forEach((audio) => {
-    audio.pause();
-    audio.src = '';
+  stopSpeaking();
+  audioBlobUrlCache.forEach((url) => {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
   });
-  audioPreloadCache.clear();
+  audioBlobUrlCache.clear();
   prefetchPendingKeys.clear();
 }
 
-/**
- * Split text into natural Vietnamese sentence chunks <= 90 chars
- * so public Google TTS audio stream plays without length limit or 400 error.
- */
+export function getCachedSpeechCount(): number {
+  return audioBlobUrlCache.size;
+}
+
 function splitTextForClientTTS(text: string, maxLen = 90): string[] {
   const clean = text
     .replace(/\s+/g, ' ')
@@ -156,7 +238,6 @@ function splitTextForClientTTS(text: string, maxLen = 90): string[] {
   if (!clean) return [];
   if (clean.length <= maxLen) return [clean];
 
-  // Split on punctuation delimiters
   const rawParts = clean.split(/([.?!:;,]+|\n)/);
   const chunks: string[] = [];
   let current = '';
@@ -172,7 +253,6 @@ function splitTextForClientTTS(text: string, maxLen = 90): string[] {
       if (part.length <= maxLen) {
         current = part;
       } else {
-        // Fallback: split words if single clause is longer than maxLen
         const words = part.split(' ');
         let sub = '';
         for (const w of words) {
@@ -188,17 +268,22 @@ function splitTextForClientTTS(text: string, maxLen = 90): string[] {
     }
   }
   if (current) chunks.push(current);
-  return chunks.filter(c => c.length > 0);
+  return chunks.filter((c) => c.length > 0);
 }
 
 /**
- * High reliability client-side Google Vietnamese TTS audio stream player.
- * Works on any hosting (Vercel static, GitHub Pages, Netlify) without backend server or local OS voice pack!
+ * Reuses the single shared HTMLAudioElement to play Vietnamese Google TTS chunks without leaking WebMediaPlayers.
  */
-function playClientGoogleTTS(text: string, options: SpeakOptions) {
+function playClientGoogleTTS(text: string, options: SpeakOptions, token: number) {
   const chunks = splitTextForClientTTS(text);
   if (chunks.length === 0) {
     options.onEnd?.();
+    return;
+  }
+
+  const audio = getSharedAudioElement();
+  if (!audio) {
+    fallbackWebSpeech(text, options);
     return;
   }
 
@@ -207,52 +292,44 @@ function playClientGoogleTTS(text: string, options: SpeakOptions) {
     currentIndex: 0,
     options,
     isCancelled: false,
-    activeAudio: null,
+    token,
   };
   activeClientQueue = queue;
 
   function playNext() {
-    if (!activeClientQueue || activeClientQueue.isCancelled) return;
+    if (!activeClientQueue || activeClientQueue.isCancelled || activeClientQueue.token !== activePlaybackToken) {
+      return;
+    }
 
     if (activeClientQueue.currentIndex >= activeClientQueue.chunks.length) {
       const onEnd = activeClientQueue.options.onEnd;
       activeClientQueue = null;
-      currentAudio = null;
       onEnd?.();
       return;
     }
 
     const chunkText = activeClientQueue.chunks[activeClientQueue.currentIndex];
     const streamUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=${encodeURIComponent(chunkText)}`;
-    
-    const audio = new Audio(streamUrl);
-    audio.playbackRate = activeClientQueue.options.rate ?? 1.25;
-    activeClientQueue.activeAudio = audio;
-    currentAudio = audio;
 
-    // Preload the next chunk in parallel for seamless playback
-    if (activeClientQueue.currentIndex + 1 < activeClientQueue.chunks.length) {
-      const nextText = activeClientQueue.chunks[activeClientQueue.currentIndex + 1];
-      const nextUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=${encodeURIComponent(nextText)}`;
-      const nextAudio = new Audio(nextUrl);
-      nextAudio.preload = 'auto';
-    }
+    detachSharedAudioHandlers(audio);
+    audio.volume = 1;
+    audio.src = streamUrl;
+    audio.playbackRate = activeClientQueue.options.rate ?? 1.2;
 
     audio.onplay = () => {
-      if (activeClientQueue && activeClientQueue.currentIndex === 0) {
+      if (activeClientQueue && activeClientQueue.token === activePlaybackToken && activeClientQueue.currentIndex === 0) {
         activeClientQueue.options.onStart?.();
       }
     };
 
     audio.onended = () => {
-      if (!activeClientQueue || activeClientQueue.isCancelled) return;
+      if (!activeClientQueue || activeClientQueue.isCancelled || activeClientQueue.token !== activePlaybackToken) return;
       activeClientQueue.currentIndex++;
       playNext();
     };
 
-    audio.onerror = (e) => {
-      console.warn('Client Google TTS chunk stream notice, using Web Speech synthesis:', e);
-      if (activeClientQueue && !activeClientQueue.isCancelled) {
+    audio.onerror = () => {
+      if (activeClientQueue && !activeClientQueue.isCancelled && activeClientQueue.token === activePlaybackToken) {
         const remaining = activeClientQueue.chunks.slice(activeClientQueue.currentIndex).join(' ');
         const opts = activeClientQueue.options;
         activeClientQueue = null;
@@ -260,9 +337,8 @@ function playClientGoogleTTS(text: string, options: SpeakOptions) {
       }
     };
 
-    audio.play().catch((err) => {
-      console.warn('Direct audio playback notice:', err);
-      if (activeClientQueue && !activeClientQueue.isCancelled) {
+    audio.play().catch(() => {
+      if (activeClientQueue && !activeClientQueue.isCancelled && activeClientQueue.token === activePlaybackToken) {
         const remaining = activeClientQueue.chunks.slice(activeClientQueue.currentIndex).join(' ');
         const opts = activeClientQueue.options;
         activeClientQueue = null;
@@ -282,10 +358,9 @@ export function sanitizeMathForSpeech(raw: string): string {
   if (!raw) return '';
   let text = raw;
 
-  // Strip any serialized visual tag if accidentally present
   text = text.replace(/\[HINH_VE:[\s\S]*?\]/gi, ' ');
+  text = text.replace(/\[(?:ANH|AM_THANH):[\s\S]*?\]/gi, ' ');
 
-  // Strip chemistry \ce{...} wrapper and normalize reaction arrows
   text = text.replace(/\\ce\{([^}]*)\}/g, (_m, inner) => {
     return inner
       .replace(/->\[[^\]]*\]/g, ' tạo thành ')
@@ -295,26 +370,21 @@ export function sanitizeMathForSpeech(raw: string): string {
       .replace(/_/g, '');
   });
 
-  // Fractions: \dfrac{a}{b} or \frac{a}{b}
   for (let i = 0; i < 3; i++) {
     text = text.replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1 phần $2');
   }
 
-  // Roots: \sqrt[n]{x} and \sqrt{x}
   text = text.replace(/\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g, 'căn bậc $1 của $2');
   text = text.replace(/\\sqrt\{([^{}]+)\}/g, 'căn bậc hai của $1');
 
-  // Integrals and limits
   text = text.replace(/\\int_\{?([^}\s^]+)\}?\^\{?([^}\s]+)\}?/g, 'tích phân từ $1 đến $2 của ');
   text = text.replace(/\\int/g, 'tích phân của ');
   text = text.replace(/\\lim_\{([^}]+)\}/g, 'giới hạn khi $1 của ');
 
-  // Vectors & angles
   text = text.replace(/\\(?:over)?(?:right)?(?:arrow|vec)\{([^{}]+)\}/g, 'vectơ $1');
   text = text.replace(/\\widehat\{([^{}]+)\}/g, 'góc $1');
   text = text.replace(/\\overline\{([^{}]+)\}/g, '$1');
 
-  // Common LaTeX symbols & functions
   const replacements: Array<[RegExp, string]> = [
     [/\\infty/g, ' vô cùng '],
     [/\\pi\b/g, ' pi '],
@@ -360,7 +430,6 @@ export function sanitizeMathForSpeech(raw: string): string {
     text = text.replace(re, rep);
   }
 
-  // Exponents & subscripts
   text = text.replace(/\^\{2\}|\^2\b/g, ' bình phương');
   text = text.replace(/\^\{3\}|\^3\b/g, ' lập phương');
   text = text.replace(/\^\{([^{}]+)\}/g, ' mũ $1');
@@ -368,7 +437,6 @@ export function sanitizeMathForSpeech(raw: string): string {
   text = text.replace(/_\{([^{}]+)\}/g, ' $1');
   text = text.replace(/_([a-zA-Z0-9])/g, ' $1');
 
-  // Remove LaTeX delimiters and leftover braces/backslashes
   text = text
     .replace(/\$\$|\$/g, ' ')
     .replace(/\\\(|\\\)|\\\[|\\\]/g, ' ')
@@ -381,130 +449,149 @@ export function sanitizeMathForSpeech(raw: string): string {
 }
 
 /**
- * Pre-fetch TTS audio in the background before it is needed on screen.
- * Once pre-fetched, speakQuestion() will play instantly (0ms latency, truly simultaneous with visual updates).
+ * Pre-fetch TTS audio Blob (without creating any HTMLAudioElement) into memory + Cache API.
+ * Plays instantaneously (0ms latency) and works offline once cached!
  */
 export async function prefetchSpeech(
   text: string,
   options: { genderPreference?: VoiceGenderPreference; questionIndex?: number; rate?: number } = {}
-): Promise<void> {
+): Promise<boolean> {
   const trimmed = sanitizeMathForSpeech(text);
-  if (!trimmed || typeof window === 'undefined') return;
+  if (!trimmed || typeof window === 'undefined' || options.genderPreference === 'browser') {
+    return false;
+  }
 
   const targetVoice = resolveGeminiVoiceName(options.genderPreference, options.questionIndex ?? 0);
   const cacheKey = `${targetVoice}:${trimmed}`;
 
-  if (audioPreloadCache.has(cacheKey) || prefetchPendingKeys.has(cacheKey)) {
-    return;
+  if (audioBlobUrlCache.has(cacheKey)) {
+    return true;
+  }
+  if (prefetchPendingKeys.has(cacheKey)) {
+    return false;
   }
 
   prefetchPendingKeys.add(cacheKey);
+  const audioUrl = `/api/tts?text=${encodeURIComponent(trimmed)}&voice=${encodeURIComponent(targetVoice)}`;
 
   try {
-    const audioUrl = `/api/tts?text=${encodeURIComponent(trimmed)}&voice=${encodeURIComponent(targetVoice)}`;
-    const res = await fetch(audioUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-    const blob = await res.blob();
-    // Validate that response is valid audio, not an HTML error page
-    if (blob.type.includes('html')) {
-      throw new Error('Received HTML instead of audio from /api/tts');
+    // 1. Check persistent Cache API first (zero network, offline-ready)
+    const cachedBlob = await readAudioFromCacheApi(audioUrl);
+    if (cachedBlob) {
+      storeBlobUrlInMemory(cacheKey, cachedBlob);
+      return true;
     }
 
-    const blobUrl = URL.createObjectURL(blob);
-    const audio = new Audio(blobUrl);
-    audio.preload = 'auto';
-    audio.playbackRate = options.rate ?? 1.22;
+    // 2. Fetch from /api/tts if online
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return false;
+    }
 
-    // Load to ensure browser has decoded audio metadata
-    audio.load();
-    audioPreloadCache.set(cacheKey, audio);
-  } catch (err) {
-    console.debug('Background audio prefetch notice:', err);
+    const res = await fetch(audioUrl);
+    if (!res.ok) return false;
+
+    const cloned = res.clone();
+    const blob = await res.blob();
+    if (!blob || blob.size === 0 || blob.type.includes('html')) {
+      return false;
+    }
+
+    await writeAudioToCacheApi(audioUrl, cloned);
+    storeBlobUrlInMemory(cacheKey, blob);
+    return true;
+  } catch {
+    return false;
   } finally {
     prefetchPendingKeys.delete(cacheKey);
   }
+}
+
+/**
+ * Pre-cache MC speech for an entire list of questions so stage presentation has 0ms voice latency even offline.
+ */
+export async function prefetchSessionSpeech(
+  questions: Question[],
+  genderPreference: VoiceGenderPreference,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ cached: number; total: number }> {
+  const total = questions.length;
+  let cached = 0;
+
+  for (let i = 0; i < total; i++) {
+    const q = questions[i];
+    const script = buildMCQuestionScript(i, q.question, q.options);
+    const ok = await prefetchSpeech(script, { genderPreference, questionIndex: i });
+    if (ok) cached++;
+    onProgress?.(i + 1, total);
+  }
+
+  return { cached, total };
 }
 
 export function speakQuestion(text: string, options: SpeakOptions = {}) {
   stopSpeaking();
   unlockAudio();
 
+  const token = activePlaybackToken;
   const trimmed = sanitizeMathForSpeech(text);
   if (!trimmed) return;
 
-  // If user explicitly selected browser-only voice
   if (options.genderPreference === 'browser') {
+    fallbackWebSpeech(trimmed, options);
+    return;
+  }
+
+  const audio = getSharedAudioElement();
+  if (!audio) {
     fallbackWebSpeech(trimmed, options);
     return;
   }
 
   const targetVoice = resolveGeminiVoiceName(options.genderPreference, options.questionIndex ?? 0);
   const cacheKey = `${targetVoice}:${trimmed}`;
+  const audioUrl = `/api/tts?text=${encodeURIComponent(trimmed)}&voice=${encodeURIComponent(targetVoice)}`;
 
   const handleAudioFailure = () => {
-    currentAudio = null;
+    if (token !== activePlaybackToken) return;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window && getVietnameseVoices().length > 0) {
       fallbackWebSpeech(trimmed, options);
+    } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      playClientGoogleTTS(trimmed, options, token);
     } else {
-      playClientGoogleTTS(trimmed, options);
+      options.onEnd?.();
     }
   };
 
-  // 1. Check if high-fidelity backend audio was already pre-fetched
-  if (audioPreloadCache.has(cacheKey)) {
-    const audio = audioPreloadCache.get(cacheKey)!;
-    audio.currentTime = 0;
+  const playFromUrl = (srcUrl: string) => {
+    if (token !== activePlaybackToken) return;
+    detachSharedAudioHandlers(audio);
+    audio.volume = 1;
+    audio.src = srcUrl;
     audio.playbackRate = options.rate ?? 1.08;
-    currentAudio = audio;
-
-    let hasStarted = false;
-    audio.onplay = () => {
-      if (!hasStarted) {
-        hasStarted = true;
-        options.onStart?.();
-      }
-    };
-    audio.onended = () => {
-      currentAudio = null;
-      options.onEnd?.();
-    };
-    audio.onerror = () => {
-      handleAudioFailure();
-    };
-
-    audio.play().catch(() => {
-      handleAudioFailure();
-    });
-    return;
-  }
-
-  // 2. Try fetching from backend /api/tts with rapid fallback to client Google TTS
-  try {
-    const audioUrl = `/api/tts?text=${encodeURIComponent(trimmed)}&voice=${encodeURIComponent(targetVoice)}`;
-    const audio = new Audio(audioUrl);
-    audio.playbackRate = options.rate ?? 1.08;
-    currentAudio = audio;
 
     let hasStarted = false;
     let hasFailed = false;
 
-    const switchToClientTTS = () => {
-      if (hasFailed) return;
+    const triggerFallback = () => {
+      if (hasFailed || token !== activePlaybackToken) return;
       hasFailed = true;
-      if (currentAudio === audio) {
+      if (activeTimeoutId) {
+        clearTimeout(activeTimeoutId);
+        activeTimeoutId = null;
+      }
+      detachSharedAudioHandlers(audio);
+      try {
         audio.pause();
-        audio.src = '';
-        currentAudio = null;
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window && getVietnameseVoices().length > 0) {
-        fallbackWebSpeech(trimmed, options);
-      } else {
-        playClientGoogleTTS(trimmed, options);
-      }
+      } catch {}
+      handleAudioFailure();
     };
 
     audio.onplay = () => {
+      if (token !== activePlaybackToken) return;
+      if (activeTimeoutId) {
+        clearTimeout(activeTimeoutId);
+        activeTimeoutId = null;
+      }
       if (!hasStarted) {
         hasStarted = true;
         options.onStart?.();
@@ -512,63 +599,83 @@ export function speakQuestion(text: string, options: SpeakOptions = {}) {
     };
 
     audio.onended = () => {
-      currentAudio = null;
+      if (token !== activePlaybackToken) return;
+      if (activeTimeoutId) {
+        clearTimeout(activeTimeoutId);
+        activeTimeoutId = null;
+      }
       options.onEnd?.();
     };
 
     audio.onerror = () => {
-      // Backend /api/tts error -> Seamlessly switch to Client Google TTS!
-      switchToClientTTS();
+      triggerFallback();
     };
 
-    // Allow up to 25s for high-fidelity Neural MC voice to synthesize and stream, avoiding premature robotic fallback
-    const timeoutId = setTimeout(() => {
-      if (!hasStarted && !hasFailed && currentAudio === audio) {
-        console.log('[TTS] Audio streaming taking >25s, switching to client TTS fallback...');
-        switchToClientTTS();
+    activeTimeoutId = setTimeout(() => {
+      if (!hasStarted && !hasFailed && token === activePlaybackToken) {
+        triggerFallback();
       }
-    }, 25000);
+    }, 15000);
 
-    const playPromise = audio.play();
-    if (playPromise !== undefined) {
-      playPromise
-        .then(() => {
-          clearTimeout(timeoutId);
-          if (!hasStarted) {
-            hasStarted = true;
-            options.onStart?.();
-          }
-        })
-        .catch(() => {
-          clearTimeout(timeoutId);
-          switchToClientTTS();
-        });
-    }
-  } catch {
-    playClientGoogleTTS(trimmed, options);
+    audio.play().catch(() => {
+      triggerFallback();
+    });
+  };
+
+  // 1. Play immediately from in-memory Blob URL cache
+  const memUrl = audioBlobUrlCache.get(cacheKey);
+  if (memUrl) {
+    playFromUrl(memUrl);
+    return;
   }
+
+  // 2. Check persistent Cache API, otherwise stream from /api/tts
+  readAudioFromCacheApi(audioUrl)
+    .then((cachedBlob) => {
+      if (token !== activePlaybackToken) return;
+      if (cachedBlob) {
+        const blobUrl = storeBlobUrlInMemory(cacheKey, cachedBlob);
+        playFromUrl(blobUrl);
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        handleAudioFailure();
+        return;
+      }
+
+      playFromUrl(audioUrl);
+    })
+    .catch(() => {
+      if (token !== activePlaybackToken) return;
+      playFromUrl(audioUrl);
+    });
 }
 
-// Fallback to Web Speech API with boosted rate & pitch for maximum clarity and cheerfulness
 function fallbackWebSpeech(text: string, options: SpeakOptions) {
+  const token = activePlaybackToken;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    playClientGoogleTTS(text, options);
+    playClientGoogleTTS(text, options, token);
     return;
   }
 
   const viVoices = getVietnameseVoices();
-  // CRITICAL: If the client OS/browser does not have a native Vietnamese voice installed,
-  // NEVER call window.speechSynthesis.speak() because Windows/Chrome will default to English voices (e.g. Microsoft David)!
   if (viVoices.length === 0) {
-    console.warn('[TTS] No native Vietnamese voice found in browser. Falling back to guaranteed Vietnamese audio.');
-    playClientGoogleTTS(text, options);
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      playClientGoogleTTS(text, options, token);
+    } else {
+      options.onEnd?.();
+    }
     return;
   }
 
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'vi-VN';
 
-  const isMale = options.genderPreference === 'male' || options.genderPreference === 'puck' || options.genderPreference === 'zephyr';
+  const isMale =
+    options.genderPreference === 'male' ||
+    options.genderPreference === 'puck' ||
+    options.genderPreference === 'zephyr';
 
   let chosenVoice: SpeechSynthesisVoice | undefined;
   if (isMale) {
@@ -583,26 +690,30 @@ function fallbackWebSpeech(text: string, options: SpeakOptions) {
     });
   }
 
-  // Must select strictly from viVoices (which is verified Vietnamese).
-  // If male requested but no male Vietnamese voice exists on this computer, use viVoices[0] (Vietnamese female voice)
-  // NEVER let the browser pick an English male voice!
   utterance.voice = chosenVoice || viVoices[0];
+  utterance.rate = options.rate ?? 1.2;
+  utterance.pitch = 1.06;
 
-  utterance.rate = options.rate ?? 1.22; // Nhanh nhẹn, sôi nổi, phong cách MC
-  utterance.pitch = 1.08; // Cao hơn một chút giúp âm sắc thanh thoát, tươi vui
-
-  if (options.onStart) utterance.onstart = () => options.onStart?.();
-  if (options.onEnd) utterance.onend = () => options.onEnd?.();
-  if (options.onError) utterance.onerror = (e) => {
-    // If WebSpeech fails mid-stream, fallback safely to client Google TTS
-    playClientGoogleTTS(text, options);
+  utterance.onstart = () => {
+    if (token === activePlaybackToken) options.onStart?.();
+  };
+  utterance.onend = () => {
+    if (token === activePlaybackToken) options.onEnd?.();
+  };
+  utterance.onerror = () => {
+    if (token === activePlaybackToken) {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        playClientGoogleTTS(text, options, token);
+      } else {
+        options.onEnd?.();
+      }
+    }
   };
 
   currentUtterance = utterance;
   window.speechSynthesis.speak(utterance);
 }
 
-// Helper to construct charismatic MC script for questions
 export function buildMCQuestionScript(
   questionIndex: number,
   question: string,
@@ -614,21 +725,19 @@ export function buildMCQuestionScript(
     `Và bây giờ, chúng ta cùng đến với câu hỏi số ${questionIndex + 1}!`,
   ];
   const intro = introPhrases[questionIndex % introPhrases.length];
+  const letters = ['A', 'B', 'C', 'D'];
+  const optionParts = options
+    .map((opt, idx) => {
+      const prefix = idx === options.length - 1 && options.length > 1 ? 'Và phương án' : 'Phương án';
+      return `${prefix} ${letters[idx] || idx + 1}: ${sanitizeMathForSpeech(opt || '')}.`;
+    })
+    .join(' ');
 
-  return (
-    `${intro} ` +
-    `${sanitizeMathForSpeech(question)}. ` +
-    `Phương án A: ${sanitizeMathForSpeech(options[0] || '')}. ` +
-    `Phương án B: ${sanitizeMathForSpeech(options[1] || '')}. ` +
-    `Phương án C: ${sanitizeMathForSpeech(options[2] || '')}. ` +
-    `Và phương án D: ${sanitizeMathForSpeech(options[3] || '')}. ` +
-    `Xin mời học sinh đưa ra lựa chọn!`
-  );
+  return `${intro} ${sanitizeMathForSpeech(question)}. ${optionParts} Xin mời học sinh đưa ra lựa chọn!`;
 }
 
-// Helper to construct celebratory MC script when student is correct
 export function buildMCCelebrationScript(
-  studentNameOrClass: string,
+  _studentNameOrClass: string,
   optionLetter: string,
   optionContent: string,
   variant: number = 0
@@ -643,9 +752,8 @@ export function buildMCCelebrationScript(
   return cheers[idx];
 }
 
-// Helper to construct encouraging MC script when student is incorrect
 export function buildMCEncouragementScript(
-  studentNameOrClass: string,
+  _studentNameOrClass: string,
   correctOptionLetter: string,
   correctOptionContent: string,
   variant: number = 0
@@ -659,4 +767,3 @@ export function buildMCEncouragementScript(
   const idx = Math.abs(variant) % encouragements.length;
   return encouragements[idx];
 }
-

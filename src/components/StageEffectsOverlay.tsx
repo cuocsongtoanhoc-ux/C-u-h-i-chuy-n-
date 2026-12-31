@@ -38,24 +38,38 @@ const SHOWER_STARS = Array.from({ length: 28 }, (_, i) => ({
   glyph: i % 4 === 0 ? '⭐' : i % 4 === 1 ? '✨' : i % 4 === 2 ? '🌟' : '💫',
 }));
 
-export default function StageEffectsOverlay() {
+interface StageEffectsOverlayProps {
+  enableInteractiveBursts?: boolean;
+}
+
+export default function StageEffectsOverlay({
+  enableInteractiveBursts = false,
+}: StageEffectsOverlayProps) {
   const { styleId, motionLevel, starBurstTick, attentionWaveTick } = useAppTheme();
   const [showStars, setShowStars] = useState(false);
   const [showWave, setShowWave] = useState(false);
 
+  // Immediately clear transient bursts whenever leaving presentation stage
   useEffect(() => {
-    if (starBurstTick === 0) return;
+    if (!enableInteractiveBursts) {
+      setShowStars(false);
+      setShowWave(false);
+    }
+  }, [enableInteractiveBursts]);
+
+  useEffect(() => {
+    if (!enableInteractiveBursts || starBurstTick === 0) return;
     setShowStars(true);
     const timer = setTimeout(() => setShowStars(false), 3400);
     return () => clearTimeout(timer);
-  }, [starBurstTick]);
+  }, [starBurstTick, enableInteractiveBursts]);
 
   useEffect(() => {
-    if (attentionWaveTick === 0) return;
+    if (!enableInteractiveBursts || attentionWaveTick === 0) return;
     setShowWave(true);
     const timer = setTimeout(() => setShowWave(false), 1450);
     return () => clearTimeout(timer);
-  }, [attentionWaveTick]);
+  }, [attentionWaveTick, enableInteractiveBursts]);
 
   const isAmbientEnabled = motionLevel !== 'off';
   const ambientOpacityClass = motionLevel === 'gentle' ? 'opacity-45' : 'opacity-100';
@@ -248,7 +262,7 @@ export default function StageEffectsOverlay() {
       )}
 
       {/* Interactive On-Demand Attention Pulse Wave */}
-      {showWave && (
+      {enableInteractiveBursts && showWave && (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none z-50 flex items-center justify-center overflow-hidden"
@@ -261,28 +275,36 @@ export default function StageEffectsOverlay() {
         </div>
       )}
 
-      {/* Interactive On-Demand Golden Star Shower */}
-      {showStars && (
+      {/* Interactive On-Demand Golden Star Shower (SVG — zero emoji pollution in DOM text) */}
+      {enableInteractiveBursts && showStars && (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none z-50 overflow-hidden"
         >
           {SHOWER_STARS.map((item) => (
-            <span
+            <svg
               key={`${starBurstTick}-${item.id}`}
-              className="vts-star-shower-item absolute top-[-40px] select-none drop-shadow-[0_4px_12px_rgba(251,191,36,0.7)]"
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width={item.size}
+              height={item.size}
+              className="vts-star-shower-item absolute top-[-40px] select-none drop-shadow-[0_4px_12px_rgba(251,191,36,0.75)]"
               style={
                 {
                   left: `${item.left}%`,
-                  fontSize: `${item.size}px`,
                   animationDelay: `${item.delay}s`,
                   '--fall-dur': `${item.dur}s`,
                   '--star-drift': `${item.drift}px`,
                 } as React.CSSProperties
               }
             >
-              {item.glyph}
-            </span>
+              <path
+                d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z"
+                fill={item.id % 2 === 0 ? '#facc15' : '#fde047'}
+                stroke="#f59e0b"
+                strokeWidth="1"
+              />
+            </svg>
           ))}
         </div>
       )}

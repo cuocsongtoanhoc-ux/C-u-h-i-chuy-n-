@@ -168,12 +168,33 @@ export interface QuestionVisual {
   axis?: 'Ox' | 'Oy';
 }
 
+export type QuestionType = 'multiple_choice' | 'true_false';
+
+export interface QuestionMedia {
+  type: 'image' | 'audio';
+  url: string;
+  caption?: string;
+}
+
 export interface Question {
   question: string;
   options: string[];
   correctAnswer: number;
   explanation?: string;
   visual?: QuestionVisual;
+  questionType?: QuestionType;
+  media?: QuestionMedia;
+}
+
+export interface SessionRoundRecord {
+  questionIndex: number;
+  questionText: string;
+  playerDisplay: string;
+  className: string;
+  selectedOption: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  answeredAt: number;
 }
 
 export type SelectionMode = 'class_stt' | 'named_students';

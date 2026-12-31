@@ -327,18 +327,18 @@ export default function SchoolLoginScreen({
   };
 
   return (
-    <div className={`min-h-screen flex flex-col justify-between ${appTheme.textPrimary}`}>
+    <div className={`min-h-dvh flex flex-col justify-between overflow-x-clip ${appTheme.textPrimary}`}>
       {/* Minimal Top Bar */}
       <header className={`w-full sticky top-0 z-30 ${appTheme.stageHeader}`}>
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
-            <School className={`w-6 h-6 ${appTheme.isDark ? 'text-amber-300' : 'text-sky-700'}`} aria-hidden="true" />
-            <span className="text-lg font-extrabold tracking-tight">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <School className={`w-5 h-5 sm:w-6 sm:h-6 shrink-0 ${appTheme.isDark ? 'text-amber-300' : 'text-sky-700'}`} aria-hidden="true" />
+            <span className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
               Hệ Thống Trình Chiếu Sinh Hoạt Chuyên Đề
             </span>
           </div>
-          <div className="flex items-center gap-4 shrink-0">
-            <div className={`hidden lg:flex items-center gap-2 text-sm whitespace-nowrap ${appTheme.textSecondary}`}>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className={`hidden lg:flex items-center gap-2 text-xs xl:text-sm whitespace-nowrap ${appTheme.textSecondary}`}>
               <span>Trình chiếu tương tác</span>
               <span aria-hidden="true">·</span>
               <span>6 Minigame chọn học sinh</span>
@@ -351,12 +351,12 @@ export default function SchoolLoginScreen({
       </header>
 
       {/* Main Centered 2-Column Portal */}
-      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-8 lg:py-12">
-        <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-5 lg:py-7">
+        <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-stretch">
           {/* LEFT COLUMN: Live School Branding Preview */}
           <section className="lg:col-span-5 flex flex-col">
             <div
-              className={`relative flex-1 rounded-3xl bg-gradient-to-br ${activeTheme.bannerGradient} text-white p-7 sm:p-9 shadow-lg overflow-hidden flex flex-col justify-between transition-colors duration-300`}
+              className={`relative flex-1 rounded-3xl bg-gradient-to-br ${activeTheme.bannerGradient} text-white p-6 sm:p-7 shadow-lg overflow-hidden flex flex-col justify-between transition-colors duration-300`}
             >
               {/* Soft atmospheric glow */}
               <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-white/15 blur-3xl pointer-events-none" />
@@ -643,20 +643,20 @@ export default function SchoolLoginScreen({
                                     {group.title}
                                   </div>
                                 )}
-                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                                <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2">
                                   {group.grades.map((item) => (
                                     <div
                                       key={item.grade}
-                                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border ${
+                                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border min-w-0 ${
                                         appTheme.isDark
                                           ? 'bg-white/8 border-white/15'
                                           : 'bg-white border-slate-200'
                                       }`}
                                     >
-                                      <span className={`text-sm font-extrabold whitespace-nowrap ${appTheme.textPrimary}`}>
-                                        K{item.grade}
+                                      <span className={`text-sm font-extrabold whitespace-nowrap shrink-0 ${appTheme.textPrimary}`}>
+                                        Khối {item.grade}
                                       </span>
-                                      <div className="flex items-center gap-1">
+                                      <div className="flex items-center gap-1.5 shrink-0">
                                         <input
                                           type="number"
                                           min={0}
@@ -666,9 +666,9 @@ export default function SchoolLoginScreen({
                                             handleGradeCountChange(item.grade, parseInt(e.target.value, 10))
                                           }
                                           aria-label={`Số lớp Khối ${item.grade}`}
-                                          className={`w-12 py-1 px-1.5 rounded-lg border text-center text-sm font-black tabular-nums outline-none focus:ring-2 ${appTheme.inputSurface}`}
+                                          className={`w-14 py-1 px-1.5 rounded-lg border text-center text-sm font-black tabular-nums outline-none focus:ring-2 ${appTheme.inputSurface}`}
                                         />
-                                        <span className={`text-xs font-semibold ${appTheme.textSecondary}`}>lớp</span>
+                                        <span className={`text-xs font-semibold whitespace-nowrap ${appTheme.textSecondary}`}>lớp</span>
                                       </div>
                                     </div>
                                   ))}

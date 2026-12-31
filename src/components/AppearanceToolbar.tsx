@@ -69,13 +69,13 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
 
         {open && (
           <div
-            className={`absolute right-0 mt-2.5 w-[340px] sm:w-[400px] rounded-3xl p-5 z-50 border shadow-2xl ${
+            className={`absolute right-0 mt-2.5 w-[min(430px,calc(100vw-1.5rem))] rounded-3xl p-4 sm:p-5 z-50 border shadow-2xl ${
               theme.isDark
                 ? 'bg-[#0f1c38]/98 border-slate-600 text-slate-100'
                 : 'bg-white/98 border-slate-200 text-slate-900'
             } backdrop-blur-xl`}
           >
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-3.5">
               <div className="flex items-center gap-2 font-extrabold text-base">
                 <Palette size={18} className={theme.isDark ? 'text-amber-300' : 'text-sky-600'} />
                 <span>Giao diện &amp; Cỡ chữ</span>
@@ -116,14 +116,14 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                       }`}
                     >
                       <span
-                        className="w-9 h-9 rounded-xl shrink-0 border border-white/30 shadow-inner flex items-center justify-center text-base"
+                        className="w-8 h-8 rounded-xl shrink-0 border border-white/30 shadow-inner flex items-center justify-center text-base"
                         style={{ background: item.previewGradient }}
                       >
                         {item.icon}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-extrabold truncate">{item.shortName}</div>
-                        <div className={`text-[11px] truncate ${theme.textSecondary}`}>
+                        <div className="text-xs font-extrabold leading-tight">{item.shortName}</div>
+                        <div className={`text-[11px] leading-tight mt-0.5 ${theme.textSecondary}`}>
                           {item.isDark ? 'Nền tối nổi bật' : 'Nền sáng rõ nét'}
                         </div>
                       </div>
@@ -210,21 +210,22 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
 
   // FULL STUDIO BAR VARIANT (Used right below Banner on SetupScreen)
   return (
-    <div className={`my-5 rounded-3xl p-4 sm:p-5 transition-all ${theme.cardSurface}`}>
+    <div className={`my-4 rounded-3xl p-4 sm:p-5 transition-all ${theme.cardSurface}`}>
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         {/* Left: 6 Theme Style Swatches */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2.5 flex-wrap">
-            <Palette size={18} className={theme.isDark ? 'text-amber-300' : 'text-sky-600'} />
+          <div className="flex items-center gap-x-2 gap-y-1 mb-2.5 flex-wrap">
+            <Palette size={18} className={theme.isDark ? 'text-amber-300 shrink-0' : 'text-sky-600 shrink-0'} />
             <span className={`text-sm font-extrabold ${theme.textPrimary}`}>
               Phong Cách Giao Diện
             </span>
+            <span className={`hidden sm:inline text-xs font-medium ${theme.textSecondary}`} aria-hidden="true">·</span>
             <span className={`text-xs font-medium ${theme.textSecondary}`}>
-              · {theme.name} — {theme.tagline}
+              {theme.name} — {theme.tagline}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-2">
             {APP_THEME_LIST.map((item) => {
               const active = item.id === styleId;
               return (
@@ -232,7 +233,7 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                   key={item.id}
                   type="button"
                   onClick={() => setStyleId(item.id)}
-                  className={`group relative rounded-2xl p-2.5 border-2 text-left transition-all duration-150 cursor-pointer flex items-center gap-2.5 active:scale-97 ${
+                  className={`group relative rounded-2xl p-2.5 border-2 text-left transition-all duration-150 cursor-pointer flex items-center gap-2.5 active:scale-97 min-w-0 ${
                     active
                       ? theme.isDark
                         ? 'border-amber-400 bg-white/12 shadow-md ring-2 ring-amber-400/30'
@@ -250,10 +251,10 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                     {item.icon}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className={`text-xs font-extrabold truncate ${theme.textPrimary}`}>
+                    <div className={`text-xs font-extrabold leading-tight ${theme.textPrimary}`}>
                       {item.shortName}
                     </div>
-                    <div className={`text-[11px] truncate ${theme.textSecondary}`}>
+                    <div className={`text-[11px] leading-tight mt-0.5 ${theme.textSecondary}`}>
                       {item.isDark ? 'Sân khấu tối' : 'Tươi sáng'}
                     </div>
                   </div>
@@ -278,12 +279,12 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                 {currentScaleCfg.percentLabel}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={decreaseFontScale}
                 disabled={currentScaleIndex <= 0}
-                className={`p-1.5 rounded-xl border transition disabled:opacity-35 cursor-pointer ${
+                className={`p-1.5 rounded-xl border transition disabled:opacity-35 cursor-pointer shrink-0 ${
                   theme.isDark
                     ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
                     : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
@@ -292,7 +293,7 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
               >
                 <Minus size={14} />
               </button>
-              <div className="flex items-center gap-1">
+              <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
                 {FONT_SCALE_ORDER.map((id) => {
                   const cfg = FONT_SCALES[id];
                   const active = id === fontScale;
@@ -301,7 +302,7 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                       key={id}
                       type="button"
                       onClick={() => setFontScale(id)}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer whitespace-nowrap ${
+                      className={`px-1.5 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition cursor-pointer whitespace-nowrap text-center ${
                         active
                           ? theme.isDark
                             ? 'bg-amber-400 text-slate-950 shadow-xs'
@@ -320,7 +321,7 @@ export default function AppearanceToolbar({ variant = 'bar' }: AppearanceToolbar
                 type="button"
                 onClick={increaseFontScale}
                 disabled={currentScaleIndex >= FONT_SCALE_ORDER.length - 1}
-                className={`p-1.5 rounded-xl border transition disabled:opacity-35 cursor-pointer ${
+                className={`p-1.5 rounded-xl border transition disabled:opacity-35 cursor-pointer shrink-0 ${
                   theme.isDark
                     ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
                     : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'

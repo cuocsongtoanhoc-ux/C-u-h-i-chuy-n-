@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { playMagicWhoosh, playTick, playWinnerFanfare } from '../../utils/soundFx';
 import { useSchool } from '../../context/SchoolContext';
@@ -8,6 +8,13 @@ interface ChestProps {
   targetSTTorName: string;
   onComplete: () => void;
 }
+
+const CHESTS = [
+  { id: 0, label: 'Rương Hy Vọng' },
+  { id: 1, label: 'Rương May Mắn' },
+  { id: 2, label: 'Rương Vinh Quang' },
+  { id: 3, label: 'Rương Thần Kỳ' },
+];
 
 export default function MysteryChest({
   targetClass,
@@ -19,70 +26,66 @@ export default function MysteryChest({
   const [isOpening, setIsOpening] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
-  const CHESTS = [
-    { id: 0, label: 'Rương Hy Vọng' },
-    { id: 1, label: 'Rương May Mắn' },
-    { id: 2, label: 'Rương Vinh Quang' },
-    { id: 3, label: 'Rương Thần Kỳ' },
-  ];
-
-  const TARGET_CHEST = 1; // Center-lucky chest
+  const targetChest = useRef(Math.floor(Math.random() * CHESTS.length)).current;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     playMagicWhoosh();
+    const timers: ReturnType<typeof setTimeout>[] = [];
 
-    // Chest hover cycle
     let step = 0;
     const cycleInterval = setInterval(() => {
       setHighlightedChest(step % CHESTS.length);
       playTick(700 + (step % 4) * 80);
       step++;
-    }, 280);
+    }, 260);
 
-    // Stop on target chest after 3.2s
     const chooseTimeout = setTimeout(() => {
       clearInterval(cycleInterval);
-      setHighlightedChest(TARGET_CHEST);
+      setHighlightedChest(targetChest);
       setIsOpening(true);
       playMagicWhoosh();
 
-      // Open chest after 1.8s shake
-      setTimeout(() => {
+      const openTimeout = setTimeout(() => {
         setIsOpen(true);
         playWinnerFanfare();
 
-        setTimeout(() => {
-          onComplete();
+        const finishTimeout = setTimeout(() => {
+          onCompleteRef.current();
         }, 1600);
-      }, 1800);
-    }, 3200);
+        timers.push(finishTimeout);
+      }, 1700);
+      timers.push(openTimeout);
+    }, 3000);
+    timers.push(chooseTimeout);
 
     return () => {
       clearInterval(cycleInterval);
-      clearTimeout(chooseTimeout);
+      timers.forEach(clearTimeout);
     };
-  }, [onComplete]);
+  }, [targetChest]);
 
   return (
-    <div className="relative w-full max-w-4xl h-[520px] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-purple-950 rounded-[3rem] border-4 border-amber-400/50 shadow-2xl p-6 select-none">
+    <div className="relative w-full max-w-4xl h-[min(500px,calc(100dvh-180px))] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-purple-950 rounded-[2.5rem] border-4 border-amber-400/50 shadow-2xl p-6 select-none">
       {/* Background Magic Sparkles */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.15)_0%,transparent_70%)] pointer-events-none" />
 
       {/* Header Badge */}
-      <div className="absolute top-6 px-6 py-2 rounded-full bg-amber-950/80 border border-amber-400 text-amber-300 font-extrabold text-sm tracking-wider uppercase backdrop-blur-md flex items-center gap-2">
+      <div className="absolute top-5 px-5 py-1.5 rounded-full bg-amber-950/80 border border-amber-400 text-amber-300 font-extrabold text-xs sm:text-sm tracking-wider uppercase backdrop-blur-md flex items-center gap-2">
         <span>🎁</span> RƯƠNG BÍ ẨN MAY MẮN • {school.fullName.toUpperCase()} <span>🎁</span>
       </div>
 
       {/* Chests Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 mt-12 z-20 w-full max-w-3xl">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-5 mt-10 z-20 w-full max-w-3xl items-stretch">
         {CHESTS.map((chest) => {
-          const isTarget = chest.id === TARGET_CHEST;
+          const isTarget = chest.id === targetChest;
           const isSelected = highlightedChest === chest.id;
 
           return (
             <motion.div
               key={chest.id}
-              className={`flex flex-col items-center justify-center p-4 rounded-3xl border-2 transition-all duration-200 ${
+              className={`flex flex-col items-center justify-between p-4 rounded-3xl border-2 transition-all duration-200 ${
                 isSelected
                   ? 'bg-amber-500/20 border-amber-300 shadow-[0_0_30px_rgba(251,191,36,0.6)] scale-105'
                   : 'bg-white/5 border-white/10 opacity-70 scale-95'
@@ -101,10 +104,10 @@ export default function MysteryChest({
                   : { repeat: Infinity, duration: 2, ease: 'easeInOut' }
               }
             >
-              <div className="text-6xl sm:text-7xl mb-2 filter drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]">
+              <div className="text-5xl sm:text-6xl mb-2 filter drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]">
                 {isOpen && isTarget ? '✨' : '🎁'}
               </div>
-              <span className="text-xs sm:text-sm font-bold text-amber-200 tracking-wider">
+              <span className="text-xs sm:text-sm font-bold text-amber-200 tracking-wide text-center min-h-[2.4rem] flex items-center justify-center leading-tight">
                 {chest.label}
               </span>
             </motion.div>

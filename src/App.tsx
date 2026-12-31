@@ -21,18 +21,22 @@ import { SchoolProvider } from './context/SchoolContext';
 import { ThemeProvider, useAppTheme } from './context/ThemeContext';
 import {
   loadActiveSchoolProfile,
+  parseSchoolProfileFromUrl,
   saveActiveSchoolProfile,
 } from './utils/schoolProfile';
 
 function AppShell() {
-  const { theme } = useAppTheme();
+  const { theme, resetTransientEffects } = useAppTheme();
 
-  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() =>
-    loadActiveSchoolProfile()
+  const [initialUrlProfile] = useState<SchoolProfile | null>(() => parseSchoolProfileFromUrl());
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(
+    () => initialUrlProfile || loadActiveSchoolProfile()
   );
-  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(false);
+  // If user opened via a direct ?school=... shareable link, enter directly into that school's workspace
+  const [hasEnteredPortal, setHasEnteredPortal] = useState<boolean>(() => Boolean(initialUrlProfile));
 
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [sessionTitle, setSessionTitle] = useState<string>('');
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('class_stt');
   const [classConfig, setClassConfig] = useState<ClassSelectionConfig>({
@@ -42,6 +46,7 @@ function AppShell() {
     maxSTT: 40,
   });
   const [customStudents, setCustomStudents] = useState<StudentItem[]>([]);
+  const [avoidRepeatPlayers, setAvoidRepeatPlayers] = useState<boolean>(true);
   const [voicePreference, setVoicePreference] = useState<VoiceGenderPreference>(() => {
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('vts_voice_preference');
@@ -50,6 +55,13 @@ function AppShell() {
     return 'aoede';
   });
   const [mode, setMode] = useState<'setup' | 'presentation'>('setup');
+
+  // Persist URL-launched profile if present
+  useEffect(() => {
+    if (initialUrlProfile) {
+      saveActiveSchoolProfile(initialUrlProfile);
+    }
+  }, [initialUrlProfile]);
 
   // Keep browser tab title synced with active school
   useEffect(() => {
@@ -61,6 +73,7 @@ function AppShell() {
   }, [hasEnteredPortal, schoolProfile.fullName]);
 
   const handleEnterApp = (profile: SchoolProfile) => {
+    resetTransientEffects();
     setSchoolProfile(profile);
     saveActiveSchoolProfile(profile);
     setHasEnteredPortal(true);
@@ -68,14 +81,20 @@ function AppShell() {
   };
 
   const handleReturnToPortal = () => {
+    resetTransientEffects();
     setMode('setup');
     setHasEnteredPortal(false);
   };
 
+  const handleExitPresentation = () => {
+    resetTransientEffects();
+    setMode('setup');
+  };
+
   if (!hasEnteredPortal) {
     return (
-      <div className={`min-h-screen relative transition-colors duration-300 ${theme.pageCanvas}`}>
-        <StageEffectsOverlay />
+      <div className={`min-h-dvh relative transition-colors duration-300 ${theme.pageCanvas}`}>
+        <StageEffectsOverlay enableInteractiveBursts={false} />
         <div className="relative z-10">
           <SchoolLoginScreen
             initialProfile={schoolProfile}
@@ -97,31 +116,38 @@ function AppShell() {
     >
       <div
         key={schoolProfile.schoolId}
-        className={`min-h-screen relative font-sans selection:bg-amber-300 selection:text-slate-950 transition-colors duration-300 ${theme.pageCanvas}`}
+        className={`min-h-dvh relative font-sans selection:bg-amber-300 selection:text-slate-950 transition-colors duration-300 ${theme.pageCanvas}`}
       >
-        <StageEffectsOverlay />
+        <StageEffectsOverlay enableInteractiveBursts={mode === 'presentation'} />
         <div className="relative z-10">
-          {mode === 'setup' ? (
+          {/* Keep SetupScreen mounted (hidden while presenting) so returning never loses unsaved questions or settings */}
+          <div className={mode === 'setup' ? '' : 'hidden'} aria-hidden={mode !== 'setup'}>
             <SetupScreen
-              onStart={(q, selMode, cfg, students, cList, voicePref) => {
+              onStart={(q, selMode, cfg, students, cList, voicePref, meta) => {
                 setQuestions(q);
                 setSelectionMode(selMode);
                 setClassConfig(cfg);
                 setCustomStudents(students);
                 setClasses(cList);
                 setVoicePreference(voicePref);
+                setSessionTitle(meta?.sessionTitle || '');
+                setAvoidRepeatPlayers(meta?.avoidRepeatPlayers ?? true);
                 setMode('presentation');
               }}
             />
-          ) : (
+          </div>
+
+          {mode === 'presentation' && (
             <PresentationScreen
               questions={questions}
+              sessionTitle={sessionTitle}
               selectionMode={selectionMode}
               classConfig={classConfig}
               customStudents={customStudents}
               classes={classes}
               voicePreference={voicePreference}
-              onBack={() => setMode('setup')}
+              initialAvoidRepeat={avoidRepeatPlayers}
+              onBack={handleExitPresentation}
             />
           )}
         </div>

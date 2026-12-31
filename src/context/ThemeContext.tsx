@@ -292,38 +292,38 @@ export interface FontScaleConfig {
 export const FONT_SCALES: Record<FontScaleId, FontScaleConfig> = {
   normal: {
     id: 'normal',
-    label: 'Vừa (105%)',
-    shortLabel: 'Vừa',
-    rootPx: 16.8,
-    percentLabel: '105%',
+    label: 'Chuẩn · Mặc định (100%)',
+    shortLabel: 'Chuẩn',
+    rootPx: 16,
+    percentLabel: '100%',
   },
   large: {
     id: 'large',
-    label: 'Lớn · Mặc định (115%)',
+    label: 'Lớn (108%)',
     shortLabel: 'Lớn',
-    rootPx: 18.4,
-    percentLabel: '115%',
+    rootPx: 17.3,
+    percentLabel: '108%',
   },
   xlarge: {
     id: 'xlarge',
-    label: 'Rất lớn (125%)',
+    label: 'Rất lớn (118%)',
     shortLabel: 'Rất lớn',
-    rootPx: 20,
-    percentLabel: '125%',
+    rootPx: 18.9,
+    percentLabel: '118%',
   },
   projector: {
     id: 'projector',
-    label: 'Siêu lớn · Máy chiếu (135%)',
+    label: 'Siêu lớn · Máy chiếu (128%)',
     shortLabel: 'Máy chiếu',
-    rootPx: 21.6,
-    percentLabel: '135%',
+    rootPx: 20.5,
+    percentLabel: '128%',
   },
 };
 
 export const FONT_SCALE_ORDER: FontScaleId[] = ['normal', 'large', 'xlarge', 'projector'];
 
 const STORAGE_STYLE_KEY = 'vts_app_style_v1';
-const STORAGE_FONT_KEY = 'vts_font_scale_v1';
+const STORAGE_FONT_KEY = 'vts_font_scale_v2';
 const STORAGE_MOTION_KEY = 'vts_motion_level_v1';
 
 interface ThemeContextValue {
@@ -341,6 +341,7 @@ interface ThemeContextValue {
   attentionWaveTick: number;
   triggerStarBurst: () => void;
   triggerAttentionWave: () => void;
+  resetTransientEffects: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -359,8 +360,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const saved = localStorage.getItem(STORAGE_FONT_KEY) as FontScaleId | null;
       if (saved && FONT_SCALES[saved]) return saved;
     }
-    // Default to 'large' (115% / 18.4px root) so everything is immediately larger & easier to read
-    return 'large';
+    return 'normal';
   });
 
   const [motionLevel, setMotionLevelState] = useState<MotionLevel>(() => {
@@ -413,11 +413,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const triggerStarBurst = () => setStarBurstTick((t) => t + 1);
   const triggerAttentionWave = () => setAttentionWaveTick((t) => t + 1);
+  const resetTransientEffects = () => {
+    setStarBurstTick(0);
+    setAttentionWaveTick(0);
+  };
 
   // Sync root CSS variable, dark class, and data-motion attribute to <html>
   useEffect(() => {
     const root = document.documentElement;
-    const cfg = FONT_SCALES[fontScale] || FONT_SCALES.large;
+    const cfg = FONT_SCALES[fontScale] || FONT_SCALES.normal;
     root.style.setProperty('--app-root-font-size', `${cfg.rootPx}px`);
     root.setAttribute('data-theme', styleId);
     root.setAttribute('data-motion', motionLevel);
@@ -443,6 +447,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       attentionWaveTick,
       triggerStarBurst,
       triggerAttentionWave,
+      resetTransientEffects,
     }),
     [styleId, theme, fontScale, motionLevel, starBurstTick, attentionWaveTick]
   );

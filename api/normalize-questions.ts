@@ -244,7 +244,16 @@ export default async function handler(
   res: ServerResponse
 ) {
   // CORS & headers
-  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
 
   if (req.method !== 'POST') {
     res.statusCode = 405;
@@ -267,7 +276,7 @@ export default async function handler(
 
     const apiKey = process.env.GEMINI_API_KEY;
 
-    // 1. If Gemini API key is available, use Gemini 3.8 Flash for intelligent normalization
+    // 1. If Gemini API key is available, use Gemini Flash with automatic model fallback
     if (apiKey) {
       try {
         const ai = new GoogleGenAI({
@@ -276,11 +285,11 @@ export default async function handler(
         });
 
         const parts: any[] = [];
-        const systemPrompt = `Bạn là trợ lý AI chuyên nghiệp về xử lý và chuẩn hóa đề thi trắc nghiệm tiếng Việt dành cho trường THPT Võ Thị Sáu.
+        const systemPrompt = `Bạn là trợ lý AI chuyên nghiệp về xử lý và chuẩn hóa đề thi trắc nghiệm tiếng Việt chuẩn sách giáo khoa.
 Nhiệm vụ:
 1. Đọc kỹ văn bản hoặc tài liệu đính kèm.
 2. Chuẩn hóa TOÀN BỘ các câu hỏi trắc nghiệm sang định dạng:
-Câu [Số]: [Nội dung câu hỏi đầy đủ]
+Câu [Số]: [Nội dung câu hỏi đầy đủ, dùng LaTeX $...$ cho công thức Toán/Lý/Hóa nếu có]
 A. [Phương án A]
 B. [Phương án B]
 C. [Phương án C]
@@ -320,43 +329,50 @@ Yêu cầu:
           }
         }
 
-        const response = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
-          contents: { parts },
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                standardText: { type: Type.STRING },
-                detectedCount: { type: Type.INTEGER },
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      question: { type: Type.STRING },
-                      options: {
-                        type: Type.ARRAY,
-                        items: { type: Type.STRING },
+        const candidateModels = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.0-flash'];
+        for (const model of candidateModels) {
+          try {
+            const response = await ai.models.generateContent({
+              model,
+              contents: { parts },
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    standardText: { type: Type.STRING },
+                    detectedCount: { type: Type.INTEGER },
+                    questions: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          question: { type: Type.STRING },
+                          options: {
+                            type: Type.ARRAY,
+                            items: { type: Type.STRING },
+                          },
+                          correctAnswer: { type: Type.INTEGER },
+                          explanation: { type: Type.STRING },
+                        },
+                        required: ['question', 'options', 'correctAnswer'],
                       },
-                      correctAnswer: { type: Type.INTEGER },
-                      explanation: { type: Type.STRING },
                     },
-                    required: ['question', 'options', 'correctAnswer'],
                   },
+                  required: ['standardText', 'questions', 'detectedCount'],
                 },
               },
-              required: ['standardText', 'questions', 'detectedCount'],
-            },
-          },
-        });
+            });
 
-        if (response.text) {
-          const parsed = JSON.parse(response.text);
-          res.statusCode = 200;
-          res.end(JSON.stringify(parsed));
-          return;
+            if (response.text) {
+              const parsed = JSON.parse(response.text);
+              res.statusCode = 200;
+              res.end(JSON.stringify(parsed));
+              return;
+            }
+          } catch (modelErr: any) {
+            console.warn(`[Normalize] Model ${model} failed:`, modelErr?.message || modelErr);
+          }
         }
       } catch (geminiErr: any) {
         console.warn('[Normalize] Gemini serverless warning, switching to smart regex fallback:', geminiErr?.message || geminiErr);

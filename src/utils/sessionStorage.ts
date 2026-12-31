@@ -10,7 +10,7 @@ export const DEFAULT_PRESET_SESSIONS: SavedSession[] = [];
 
 export const LAST_SYNC_KEY = 'vts_last_cloud_sync_time';
 export const USER_SYNC_KEY = 'vts_teacher_sync_key';
-export const DEFAULT_TEACHER_KEY = 'cuocsongtoanhoc@gmail.com';
+export const DEFAULT_TEACHER_KEY = 'thpt-vts-chuyende';
 
 function resolveSchoolId(schoolId?: string): string {
   if (schoolId && schoolId.trim()) return schoolId.trim();
@@ -180,7 +180,14 @@ export function getStoredSyncKey(schoolId?: string): string {
     return sid === DEFAULT_VTS_SCHOOL_ID ? DEFAULT_TEACHER_KEY : sid;
   }
   const stored = localStorage.getItem(getUserSyncKeyStorageKey(sid));
-  if (stored) return stored;
+  if (stored) {
+    // Automatically migrate any previously persisted legacy email key to the neutral channel key
+    if (sid === DEFAULT_VTS_SCHOOL_ID && stored.includes('@')) {
+      localStorage.setItem(getUserSyncKeyStorageKey(sid), DEFAULT_TEACHER_KEY);
+      return DEFAULT_TEACHER_KEY;
+    }
+    return stored;
+  }
   return sid === DEFAULT_VTS_SCHOOL_ID ? DEFAULT_TEACHER_KEY : sid;
 }
 
@@ -285,7 +292,8 @@ export async function pushSessionsToCloud(
  */
 export async function pullSessionsFromCloud(
   customKey?: string,
-  schoolId?: string
+  schoolId?: string,
+  allowUploadLocal: boolean = false
 ): Promise<{ success: boolean; sessions: SavedSession[]; count: number; message: string }> {
   const sid = resolveSchoolId(schoolId);
   const isVTS = sid === DEFAULT_VTS_SCHOOL_ID;
@@ -300,17 +308,20 @@ export async function pullSessionsFromCloud(
   let cloudSessions: SavedSession[] = [];
   let source = '';
 
-  // 1. Firestore isolated per-school query
+  // 1. Firestore isolated per-school query (read-only by default unless teacher write mode is explicitly enabled)
   try {
     const { auth, syncUserDataWithCloud, fetchAllSessionsFromCloud } = await import(
       '../lib/firebase'
     );
-    const local = getSavedSessions(sid);
-    const { merged } = await syncUserDataWithCloud(auth.currentUser, local, sid);
-    if (merged.length > 0) {
-      cloudSessions = merged;
-      source = 'Đám Mây Riêng Của Trường';
-    } else {
+    if (allowUploadLocal) {
+      const local = getSavedSessions(sid);
+      const { merged } = await syncUserDataWithCloud(auth.currentUser, local, sid);
+      if (merged.length > 0) {
+        cloudSessions = merged;
+        source = 'Đám Mây Riêng Của Trường';
+      }
+    }
+    if (cloudSessions.length === 0) {
       const allCloud = await fetchAllSessionsFromCloud(sid);
       if (allCloud.length > 0) {
         cloudSessions = allCloud;
@@ -327,7 +338,7 @@ export async function pullSessionsFromCloud(
       const serverKey = isVTS ? syncKey : `school_${sid}`;
       let res = await fetch(`/api/cloud-sync/load/${encodeURIComponent(serverKey)}`);
 
-      // Legacy fallback allowed ONLY for default Trường THPT Võ Thị Sáu
+      // Legacy read-only fallback allowed ONLY for default Trường THPT Võ Thị Sáu
       if (isVTS && !res.ok && syncKey !== DEFAULT_TEACHER_KEY) {
         res = await fetch(`/api/cloud-sync/load/${encodeURIComponent(DEFAULT_TEACHER_KEY)}`);
       }
@@ -339,7 +350,7 @@ export async function pullSessionsFromCloud(
         const data = await res.json();
         if (data && Array.isArray(data.sessions) && data.sessions.length > 0) {
           cloudSessions = data.sessions;
-          source = `Đám Mây Máy Chủ (${serverKey})`;
+          source = 'Đám Mây Máy Chủ';
         }
       }
     } catch (err) {

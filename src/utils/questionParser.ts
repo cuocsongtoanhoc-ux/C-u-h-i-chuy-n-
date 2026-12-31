@@ -1,16 +1,24 @@
-import { Question, QuestionVisual } from '../types';
+import { Question, QuestionMedia, QuestionVisual } from '../types';
 
 /**
- * Ultra-forgiving parser for Vietnamese school quiz questions
- * Handles:
- * - "Câu 1:", "Câu 1.", "Câu 1 -", "Câu 1", "Câu hỏi 1:", "Bài 1:"
- * - "1.", "1:", "1)", "1 -", "[1]"
- * - Options on multiple lines or single line ("A. ... B. ... C. ... D. ...")
- * - Formats: "A.", "A:", "A)", "a.", "a)", "A/", "(A)"
- * - Answers: "Đáp án: A", "Đáp án A", "ĐA: A", "Đ/a: A", "Key: A", "Ans: A", "Chọn: A"
- * - Starred options: "*A.", "A.*", "A. ... (đúng)"
+ * Ultra-forgiving parser for Vietnamese school quiz questions.
+ * Supports:
+ * - Multiple-choice (A-D) and True/False (Đúng / Sai)
  * - Textbook STEM visuals: "[HINH_VE: {...json...}]"
+ * - Media tags: "[ANH: url | caption]" and "[AM_THANH: url | caption]"
  */
+function isTrueFalseOptions(options: string[]): boolean {
+  if (options.length !== 2) return false;
+  const a = options[0].trim().toLowerCase();
+  const b = options[1].trim().toLowerCase();
+  return (
+    (a === 'đúng' && b === 'sai') ||
+    (a === 'sai' && b === 'đúng') ||
+    (a === 'true' && b === 'false') ||
+    (a === 'false' && b === 'true')
+  );
+}
+
 export function parseFlexibleQuestions(rawText: string): {
   questions: Question[];
   warnings: string[];
@@ -23,17 +31,16 @@ export function parseFlexibleQuestions(rawText: string): {
   const questions: Question[] = [];
   const warnings: string[] = [];
 
-  // Temporary container for current building question
   let curQuestionText = '';
   let curOptions: string[] = [];
   let curAnswerIndex = -1;
   let curExplanation = '';
   let curVisual: QuestionVisual | undefined = undefined;
+  let curMedia: QuestionMedia | undefined = undefined;
 
   const finalizeCurrentQuestion = () => {
     if (!curQuestionText.trim()) return;
 
-    // Clean up question text
     let cleanText = curQuestionText
       .replace(/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+|\d+)[\.\:\)\-]?\s*/i, '')
       .trim();
@@ -42,29 +49,32 @@ export function parseFlexibleQuestions(rawText: string): {
       cleanText = curQuestionText.trim();
     }
 
-    // Ensure we have at least 2 options (ideally 4)
     if (curOptions.length >= 2) {
-      // If only 2 or 3 options, pad or keep
-      while (curOptions.length < 4) {
-        // Option placeholder if missing D
-        curOptions.push(`Phương án ${String.fromCharCode(65 + curOptions.length)}`);
+      const isTF = isTrueFalseOptions(curOptions);
+      let finalOptions: string[];
+      if (isTF) {
+        finalOptions = curOptions.slice(0, 2);
+      } else {
+        while (curOptions.length < 4) {
+          curOptions.push(`Phương án ${String.fromCharCode(65 + curOptions.length)}`);
+        }
+        finalOptions = curOptions.slice(0, 4);
       }
-      // If more than 4, take first 4
-      const finalOptions = curOptions.slice(0, 4);
 
-      // Default to 0 if no answer specified
-      const finalAns = curAnswerIndex >= 0 && curAnswerIndex < finalOptions.length ? curAnswerIndex : 0;
+      const finalAns =
+        curAnswerIndex >= 0 && curAnswerIndex < finalOptions.length ? curAnswerIndex : 0;
 
       const built: Question = {
         question: cleanText,
         options: finalOptions,
         correctAnswer: finalAns,
+        questionType: isTF ? 'true_false' : 'multiple_choice',
       };
       if (curExplanation.trim()) built.explanation = curExplanation.trim();
       if (curVisual) built.visual = curVisual;
+      if (curMedia) built.media = curMedia;
       questions.push(built);
     } else if (cleanText.length > 5) {
-      // Question had text but options failed to parse - try inline option regex extraction
       const inlineMatches = Array.from(
         curQuestionText.matchAll(/(?:^|\s+)([A-D])[.\:)\/]\s*([^\n\rA-D]*?)(?=(?:\s+[A-D][.\:)\/])|$)/gi)
       );
@@ -83,44 +93,53 @@ export function parseFlexibleQuestions(rawText: string): {
           extractedOpts.push(optVal);
         });
 
-        while (extractedOpts.length < 4) {
-          extractedOpts.push(`Phương án ${String.fromCharCode(65 + extractedOpts.length)}`);
+        const isTF = isTrueFalseOptions(extractedOpts);
+        if (!isTF) {
+          while (extractedOpts.length < 4) {
+            extractedOpts.push(`Phương án ${String.fromCharCode(65 + extractedOpts.length)}`);
+          }
         }
 
-        const qBody = curQuestionText.split(/(?:^|\s+)[A-D][.\:)\/]/i)[0]
+        const qBody = curQuestionText
+          .split(/(?:^|\s+)[A-D][.\:)\/]/i)[0]
           .replace(/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+|\d+)[\.\:\)\-]?\s*/i, '')
           .trim();
 
+        const finalOptions = isTF ? extractedOpts.slice(0, 2) : extractedOpts.slice(0, 4);
         const built: Question = {
           question: qBody || cleanText,
-          options: extractedOpts.slice(0, 4),
-          correctAnswer: detectedAns >= 0 ? detectedAns : (curAnswerIndex >= 0 ? curAnswerIndex : 0),
+          options: finalOptions,
+          correctAnswer:
+            detectedAns >= 0 && detectedAns < finalOptions.length
+              ? detectedAns
+              : curAnswerIndex >= 0 && curAnswerIndex < finalOptions.length
+              ? curAnswerIndex
+              : 0,
+          questionType: isTF ? 'true_false' : 'multiple_choice',
         };
         if (curExplanation.trim()) built.explanation = curExplanation.trim();
         if (curVisual) built.visual = curVisual;
+        if (curMedia) built.media = curMedia;
         questions.push(built);
       }
     }
 
-    // Reset container
     curQuestionText = '';
     curOptions = [];
     curAnswerIndex = -1;
     curExplanation = '';
     curVisual = undefined;
+    curMedia = undefined;
   };
 
-  // Helper to detect if a line starts a new question
   const isQuestionStart = (line: string): boolean => {
     const trimmed = line.trim();
-    // E.g.: "Câu 1:", "Câu 1.", "Câu 1", "Câu hỏi 1:", "Bài 1:", "1.", "1:", "1)"
     if (/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+)[\.\:\)\-]?\s+/i.test(trimmed)) return true;
     if (/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+)[\.\:\)\-]?$/i.test(trimmed)) return true;
     if (/^\d{1,3}[\.\:\)\-]\s+/.test(trimmed)) return true;
     return false;
   };
 
-  // Helper to detect if a line is an answer line
   const isAnswerLine = (line: string): { isAns: boolean; char?: string } => {
     const trimmed = line.trim();
     const match = trimmed.match(/^(?:đáp\s*án(?:\s*đúng)?|đ\/a|đa|key|ans(?:wer)?|chọn)\s*[:\.]?\s*([A-D])/i);
@@ -130,7 +149,6 @@ export function parseFlexibleQuestions(rawText: string): {
     return { isAns: false };
   };
 
-  // Helper to detect explanation line
   const isExplanationLine = (line: string): { isExp: boolean; text?: string } => {
     const trimmed = line.trim();
     const match = trimmed.match(/^(?:giải\s*thích|hướng\s*dẫn\s*giải|ghi\s*chú)\s*[:\.]?\s*(.*)$/i);
@@ -140,17 +158,12 @@ export function parseFlexibleQuestions(rawText: string): {
     return { isExp: false };
   };
 
-  // Process line by line
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
+    if (!trimmed) continue;
 
-    if (!trimmed) {
-      // Empty line - if curQuestion has text and 4 options, an empty line could separate questions
-      continue;
-    }
-
-    // Check if textbook STEM visual JSON tag line: [HINH_VE: {...}]
+    // STEM visual JSON tag
     const visualMatch = trimmed.match(/^\[HINH_VE:\s*(\{.*\})\s*\]$/i);
     if (visualMatch) {
       try {
@@ -159,34 +172,42 @@ export function parseFlexibleQuestions(rawText: string): {
           curVisual = parsedVisual as QuestionVisual;
         }
       } catch {
-        // Ignore malformed visual JSON tag gracefully
+        // Ignore malformed JSON gracefully
       }
       continue;
     }
 
-    // Check if new question starts
+    // Media image/audio tag: [ANH: url | caption] or [AM_THANH: url | caption]
+    const mediaMatch = trimmed.match(/^\[(ANH|AM_THANH):\s*([^\]]+)\s*\]$/i);
+    if (mediaMatch) {
+      const tagType = mediaMatch[1].toUpperCase() === 'AM_THANH' ? 'audio' : 'image';
+      const [rawUrl, ...capParts] = mediaMatch[2].split('|');
+      const url = (rawUrl || '').trim();
+      const caption = capParts.join('|').trim() || undefined;
+      if (url) {
+        curMedia = { type: tagType, url, caption };
+      }
+      continue;
+    }
+
     if (isQuestionStart(trimmed)) {
       finalizeCurrentQuestion();
       curQuestionText = trimmed;
       continue;
     }
 
-    // Check if answer line
     const ansCheck = isAnswerLine(trimmed);
     if (ansCheck.isAns && ansCheck.char) {
       curAnswerIndex = ['A', 'B', 'C', 'D'].indexOf(ansCheck.char);
       continue;
     }
 
-    // Check if explanation line
     const expCheck = isExplanationLine(trimmed);
     if (expCheck.isExp) {
       curExplanation = expCheck.text || '';
       continue;
     }
 
-    // Check if this line contains inline options like: "A. xxx B. yyy C. zzz D. ttt"
-    // Or multi-option on one line like "A. xxx   B. yyy"
     const hasMultipleOptions = (trimmed.match(/\b[A-D][\.\:\)\/]\s+/g) || []).length >= 2;
     if (hasMultipleOptions) {
       const parts = trimmed.split(/(?=[A-D][\.\:\)\/]\s+)/);
@@ -206,14 +227,12 @@ export function parseFlexibleQuestions(rawText: string): {
       continue;
     }
 
-    // Check if single option line: "A. ...", "*A. ...", "A) ...", "A: ..."
     const optionMatch = trimmed.match(/^(\*?\s*[A-D]\*?|\([A-D]\)|\[[A-D]\])[\.\:\)\/]\s*(.*)$/i);
     if (optionMatch) {
       const rawLetter = optionMatch[1].replace(/[\(\)\[\]\s]/g, '');
       const letter = rawLetter.replace(/\*/g, '').toUpperCase();
       let optText = optionMatch[2].trim();
 
-      // Check if marked with asterisk or (đúng)
       if (rawLetter.includes('*') || optText.startsWith('*') || optText.endsWith('*') || /[([]\s*đúng\s*[)\]]/i.test(optText)) {
         curAnswerIndex = ['A', 'B', 'C', 'D'].indexOf(letter);
         optText = optText.replace(/^\*|\*$|[([]\s*đúng\s*[)\]]/gi, '').trim();
@@ -223,22 +242,17 @@ export function parseFlexibleQuestions(rawText: string): {
       continue;
     }
 
-    // If options are already started, this could be a continuation of the last option or explanation
     if (curOptions.length > 0) {
       curOptions[curOptions.length - 1] += ' ' + trimmed;
     } else if (curQuestionText) {
-      // Continuation of question text
       curQuestionText += ' ' + trimmed;
     } else {
-      // Freeform text at the beginning before any "Câu 1:" - treat as first question start
       curQuestionText = trimmed;
     }
   }
 
-  // Finalize last question
   finalizeCurrentQuestion();
 
-  // If still 0 questions found, try split by double newline as fallback
   if (questions.length === 0 && rawText.trim().length > 10) {
     const fallbackBlocks = rawText.split(/\n\s*\n/).filter((b) => b.trim());
     fallbackBlocks.forEach((b) => {
@@ -262,11 +276,16 @@ export function parseFlexibleQuestions(rawText: string): {
         }
 
         if (opts.length >= 2) {
-          while (opts.length < 4) opts.push(`Phương án ${String.fromCharCode(65 + opts.length)}`);
+          const isTF = isTrueFalseOptions(opts);
+          if (!isTF) {
+            while (opts.length < 4) opts.push(`Phương án ${String.fromCharCode(65 + opts.length)}`);
+          }
+          const finalOpts = isTF ? opts.slice(0, 2) : opts.slice(0, 4);
           questions.push({
             question: qLine.replace(/^(?:câu\s*(?:hỏi)?\s*\d+|bài\s*\d+|\d+)[\.\:\)\-]?\s*/i, ''),
-            options: opts.slice(0, 4),
-            correctAnswer: ansIdx >= 0 ? ansIdx : 0,
+            options: finalOpts,
+            correctAnswer: ansIdx >= 0 && ansIdx < finalOpts.length ? ansIdx : 0,
+            questionType: isTF ? 'true_false' : 'multiple_choice',
           });
         }
       }
@@ -277,7 +296,7 @@ export function parseFlexibleQuestions(rawText: string): {
 }
 
 /**
- * Format questions list to standard text format for the textarea
+ * Format questions list to standard text format for the textarea (preserving media, true/false & STEM visuals).
  */
 export function formatQuestionsToManualText(questions: Question[]): string {
   if (!questions || questions.length === 0) return '';
@@ -290,8 +309,11 @@ export function formatQuestionsToManualText(questions: Question[]): string {
         .join('\n');
       const ansChar = letters[q.correctAnswer] || 'A';
       const expLine = q.explanation ? `\nGiải thích: ${q.explanation}` : '';
+      const mediaLine = q.media?.url
+        ? `\n[${q.media.type === 'audio' ? 'AM_THANH' : 'ANH'}: ${q.media.url}${q.media.caption ? ` | ${q.media.caption}` : ''}]`
+        : '';
       const visualLine = q.visual ? `\n[HINH_VE: ${JSON.stringify(q.visual)}]` : '';
-      return `Câu ${idx + 1}: ${q.question}\n${opts}\nĐáp án: ${ansChar}${expLine}${visualLine}`;
+      return `Câu ${idx + 1}: ${q.question}\n${opts}\nĐáp án: ${ansChar}${expLine}${mediaLine}${visualLine}`;
     })
     .join('\n\n');
 }
