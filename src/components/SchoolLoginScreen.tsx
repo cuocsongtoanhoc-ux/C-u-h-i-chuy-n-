@@ -341,7 +341,7 @@ export default function SchoolLoginScreen({
             <div className={`hidden lg:flex items-center gap-2 text-xs xl:text-sm whitespace-nowrap ${appTheme.textSecondary}`}>
               <span>Trình chiếu tương tác</span>
               <span aria-hidden="true">·</span>
-              <span>6 Minigame chọn học sinh</span>
+              <span>9 Minigame chọn học sinh</span>
               <span aria-hidden="true">·</span>
               <span>Giọng đọc MC AI</span>
             </div>

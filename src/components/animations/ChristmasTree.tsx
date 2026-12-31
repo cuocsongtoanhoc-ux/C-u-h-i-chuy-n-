@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { playHintSparkle, playMagicWhoosh, playTick, playWinnerFanfare } from '../../utils/soundFx';
+import { startChristmasPianoBGM } from '../../utils/pianoGames';
+import { playHintSparkle, playMagicWhoosh, playWinnerFanfare } from '../../utils/soundFx';
 import { useSchool } from '../../context/SchoolContext';
 
 interface ChristmasTreeProps {
@@ -10,28 +11,32 @@ interface ChristmasTreeProps {
   onComplete: () => void;
 }
 
-const NAME_COLORS = [
-  '#fef08a',
-  '#fda4af',
-  '#93c5fd',
-  '#86efac',
-  '#f0abfc',
-  '#fdba74',
-  '#67e8f9',
+const NAME_PALETTE = [
+  '#fde047', // vàng kim
+  '#f9a8d4', // hồng phấn
+  '#7dd3fc', // xanh trời
+  '#86efac', // xanh lá
+  '#fdba74', // cam ấm
+  '#d8b4fe', // tím sáng
+  '#67e8f9', // ngọc bích
 ];
 
-const GIFT_BOXES = [
-  { bg: 'from-rose-500 to-red-600', ribbon: 'bg-amber-300', left: '36%' },
-  { bg: 'from-emerald-500 to-green-600', ribbon: 'bg-yellow-300', left: '44%' },
-  { bg: 'from-sky-500 to-blue-600', ribbon: 'bg-pink-300', left: '52%' },
-  { bg: 'from-amber-400 to-orange-500', ribbon: 'bg-white', left: '60%' },
-  { bg: 'from-fuchsia-500 to-purple-600', ribbon: 'bg-amber-200', left: '48%' },
+const GIFT_STYLES = [
+  { body: '#ef4444', ribbon: '#fde047', angle: 0.2, r: 58 },
+  { body: '#22c55e', ribbon: '#fef08a', angle: 1.4, r: 44 },
+  { body: '#3b82f6', ribbon: '#f9a8d4', angle: 2.5, r: 62 },
+  { body: '#f59e0b', ribbon: '#ffffff', angle: 3.7, r: 50 },
+  { body: '#ec4899', ribbon: '#fde047', angle: 4.9, r: 56 },
+  { body: '#8b5cf6', ribbon: '#67e8f9', angle: 5.7, r: 38 },
 ];
 
 /**
- * Minigame Cây Thông Noel 3D (dựa theo clip cây thông xoắn ốc phát sáng):
- * Tên các học sinh quay vòng 3D quanh thân cây thông với ngôi sao đỉnh phát sáng,
- * sau đó tia sáng chọn đúng học sinh may mắn.
+ * Minigame Cây Thông Noel 3D chuẩn theo clip trên Google Drive:
+ * - Cây thông hạt ánh sáng 3D xoắn ốc + dải đèn vàng kim lấp lánh
+ * - Ngôi sao 5 cánh vàng rực rỡ trên đỉnh mang tên lớp
+ * - Tên từng học sinh bay xoay 3D quanh các tầng cây thông, thắp sáng từng tầng
+ * - Hộp quà phát sáng dưới chân cây + pháo hoa + tuyết rơi + kéo xoay 360°
+ * - Ghép nhạc nền Piano Noel (Jingle Bells) sôi động
  */
 export default function ChristmasTree({
   candidates,
@@ -40,100 +45,349 @@ export default function ChristmasTree({
   onComplete,
 }: ChristmasTreeProps) {
   const { school } = useSchool();
-  const [angle, setAngle] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [themeMode, setThemeMode] = useState<'aurora' | 'gold'>('aurora');
+  const themeRef = useRef<'aurora' | 'gold'>('aurora');
+  themeRef.current = themeMode;
+
   const [phase, setPhase] = useState<'spinning' | 'locking' | 'revealed'>('spinning');
-  const [highlightIdx, setHighlightIdx] = useState(0);
-  const dragRef = useRef<{ active: boolean; lastX: number }>({ active: false, lastX: 0 });
+  const phaseRef = useRef<'spinning' | 'locking' | 'revealed'>('spinning');
+  phaseRef.current = phase;
+
+  const dragRef = useRef({ active: false, lastX: 0, extraAngle: 0 });
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  // Xây danh sách 20 tên quay quanh cây thông, đảm bảo có tên học sinh trúng thưởng
-  const items = useMemo(() => {
-    const pool = candidates.filter((c) => c && c !== targetDisplayText);
+  // Tạo 26 học sinh phân bố theo các tầng cây thông, đảm bảo có học sinh trúng thưởng
+  const roster = useMemo(() => {
+    const others = candidates.filter((c) => c && c !== targetDisplayText);
     const list: string[] = [];
-    for (let i = 0; i < 19; i++) {
-      list.push(pool[i % Math.max(1, pool.length)] || `STT ${String(i + 1).padStart(2, '0')}`);
+    for (let i = 0; i < 25; i++) {
+      list.push(others[i % Math.max(1, others.length)] || `STT ${String(i + 1).padStart(2, '0')}`);
     }
-    const winnerPos = 9;
-    list.splice(winnerPos, 0, targetDisplayText);
-    return { list, winnerPos };
+    const winnerIdx = 12;
+    list.splice(winnerIdx, 0, targetDisplayText);
+    return { list, winnerIdx };
   }, [candidates, targetDisplayText]);
 
-  const snow = useMemo(
-    () =>
-      Array.from({ length: 28 }, (_, i) => ({
-        id: i,
-        left: (i * 37 + 5) % 98,
-        size: 3 + (i % 4) * 2,
-        dur: 5 + (i % 5) * 1.4,
-        delay: -(i * 0.45),
-      })),
-    []
-  );
-
-  // Vòng quay 3D mượt bằng requestAnimationFrame
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    const start = last;
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      const elapsed = (now - start) / 1000;
-      const speed = elapsed < 2.8 ? 2.4 : elapsed < 4.5 ? Math.max(0.35, 2.4 - (elapsed - 2.8) * 1.2) : 0.3;
-      setAngle((a) => a + dt * speed);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  // Nhịp âm thanh & chốt người thắng
+  // Nhạc nền piano Noel + lịch chuyển pha (~9.5s tổng thời lượng)
   useEffect(() => {
     playMagicWhoosh();
+    const stopBGM = startChristmasPianoBGM();
     const timers: ReturnType<typeof setTimeout>[] = [];
-    let step = 0;
-    const chime = setInterval(() => {
-      setHighlightIdx(step % items.list.length);
-      playTick(680 + (step % 8) * 65);
-      step++;
-    }, 170);
 
     timers.push(
       setTimeout(() => {
-        clearInterval(chime);
         setPhase('locking');
-        setHighlightIdx(items.winnerPos);
         playHintSparkle();
+      }, 6400)
+    );
 
-        timers.push(
-          setTimeout(() => {
-            setPhase('revealed');
-            playWinnerFanfare();
-            timers.push(setTimeout(() => onCompleteRef.current(), 1900));
-          }, 1100)
-        );
-      }, 3400)
+    timers.push(
+      setTimeout(() => {
+        setPhase('revealed');
+        playWinnerFanfare();
+      }, 7800)
+    );
+
+    timers.push(
+      setTimeout(() => {
+        onCompleteRef.current();
+      }, 9800)
     );
 
     return () => {
-      clearInterval(chime);
+      stopBGM();
       timers.forEach(clearTimeout);
     };
-  }, [items.list.length, items.winnerPos]);
+  }, []);
+
+  // Vòng lặp vẽ Canvas 3D 60fps
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // 320 hạt ánh sáng xoắn ốc quanh hình nón cây thông
+    const treeParticles = Array.from({ length: 320 }, (_, i) => {
+      const t = i / 320;
+      return {
+        t,
+        theta0: t * Math.PI * 11.5 + (i % 3) * 0.4,
+        rJitter: (Math.sin(i * 12.7) * 0.5 + 0.5) * 16 - 8,
+        size: 1.4 + (i % 5) * 0.75,
+        hue: i % 4 === 0 ? '#fef08a' : i % 4 === 1 ? '#fbbf24' : i % 4 === 2 ? '#f472b6' : '#38bdf8',
+        twinkleOffset: i * 0.37,
+      };
+    });
+
+    // Tuyết rơi nền
+    const snow = Array.from({ length: 65 }, (_, i) => ({
+      x: (i * 19.3) % 100,
+      y: (i * 31.7) % 100,
+      r: 1.1 + (i % 3) * 0.9,
+      vy: 12 + (i % 5) * 6,
+      vx: ((i % 7) - 3) * 4,
+    }));
+
+    // Đom đóm pháo hoa nền
+    const bgStars = Array.from({ length: 70 }, (_, i) => ({
+      x: (i * 23.7 + 7) % 100,
+      y: (i * 17.3 + 5) % 80,
+      r: 0.9 + (i % 3) * 0.7,
+      phase: i * 0.7,
+    }));
+
+    let raf = 0;
+    const startMs = performance.now();
+    let angle = 0;
+    let lastMs = startMs;
+
+    const drawStar = (cx: number, cy: number, outerR: number, innerR: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        const sx = cx + Math.cos(a) * r;
+        const sy = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+    };
+
+    const render = (now: number) => {
+      const dt = Math.min(0.05, (now - lastMs) / 1000);
+      lastMs = now;
+      const elapsed = (now - startMs) / 1000;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(320, rect.width);
+      const H = Math.max(320, rect.height);
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Tốc độ xoay 3D mượt (nhanh dần rồi chậm lại khi khóa người thắng)
+      const curPhase = phaseRef.current;
+      const speed = curPhase === 'spinning' ? 0.95 + Math.sin(elapsed * 1.4) * 0.25 : 0.22;
+      angle += dt * speed;
+      const totalAngle = angle + dragRef.current.extraAngle;
+
+      // 1. Nền bầu trời đêm Bắc Cực Quang / Vàng Kim
+      const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.35, 30, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+      if (themeRef.current === 'gold') {
+        bgGrad.addColorStop(0, '#362108');
+        bgGrad.addColorStop(0.5, '#190f04');
+        bgGrad.addColorStop(1, '#070402');
+      } else {
+        bgGrad.addColorStop(0, '#1e164a');
+        bgGrad.addColorStop(0.5, '#0c102e');
+        bgGrad.addColorStop(1, '#040615');
+      }
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. Sao nền lấp lánh
+      bgStars.forEach((st) => {
+        const alpha = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + st.phase));
+        ctx.fillStyle = `rgba(255, 250, 220, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc((st.x / 100) * W, (st.y / 100) * H, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 3. Tuyết rơi nhẹ
+      snow.forEach((fl) => {
+        const sx = (((fl.x / 100) * W + elapsed * fl.vx) % W + W) % W;
+        const sy = (((fl.y / 100) * H + elapsed * fl.vy) % H + H) % H;
+        ctx.fillStyle = 'rgba(255,255,255,0.68)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, fl.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      const cx = W * 0.5;
+      const topY = H * 0.17;
+      const treeH = H * 0.69;
+      const maxR = Math.min(W * 0.34, 245);
+      const fov = 620;
+
+      // Sóng thắp sáng từng tầng (quét từ đỉnh xuống đáy rồi ngược lại)
+      const waveT = (Math.sin(elapsed * 1.9 - Math.PI / 2) + 1) * 0.5;
+
+      // 4. Vẽ dải ruy-băng ánh sáng vàng xoắn ốc 3D liên tục quanh thân cây
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      const ribbonSteps = 180;
+      for (let i = 0; i <= ribbonSteps; i++) {
+        const t = i / ribbonSteps;
+        const r = t * maxR;
+        const th = t * Math.PI * 10 + totalAngle;
+        const x3 = Math.cos(th) * r;
+        const z3 = Math.sin(th) * r;
+        const persp = fov / (fov - z3);
+        const px = cx + x3 * persp;
+        const py = topY + t * treeH + z3 * 0.12;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = themeRef.current === 'gold' ? 'rgba(251, 191, 36, 0.5)' : 'rgba(253, 224, 71, 0.42)';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // 5. Vẽ 320 hạt ánh sáng cây thông 3D
+      treeParticles.forEach((p) => {
+        const r = Math.max(4, p.t * maxR + p.rJitter);
+        const th = p.theta0 + totalAngle;
+        const x3 = Math.cos(th) * r;
+        const z3 = Math.sin(th) * r;
+        const persp = fov / (fov - z3);
+        const px = cx + x3 * persp;
+        const py = topY + p.t * treeH + z3 * 0.12;
+        const depthAlpha = Math.max(0.18, Math.min(1, (z3 / maxR + 1.2) * 0.55));
+        const twinkle = 0.55 + 0.45 * Math.sin(elapsed * 5 + p.twinkleOffset);
+        const tierBoost = Math.max(0, 1 - Math.abs(p.t - waveT) * 5);
+
+        ctx.globalAlpha = Math.min(1, depthAlpha * twinkle + tierBoost * 0.4);
+        ctx.fillStyle = p.hue;
+        ctx.beginPath();
+        ctx.arc(px, py, (p.size + tierBoost * 1.4) * persp, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+
+      // 6. Chuẩn bị danh sách tên học sinh + hộp quà để sắp xếp theo chiều sâu Z
+      interface DrawNode {
+        z: number;
+        draw: () => void;
+      }
+      const nodes: DrawNode[] = [];
+
+      // Hộp quà phát sáng ở chân cây thông
+      const baseY = topY + treeH + 14;
+      GIFT_STYLES.forEach((g, gi) => {
+        const th = g.angle + totalAngle * 0.45;
+        const x3 = Math.cos(th) * g.r * 1.35;
+        const z3 = Math.sin(th) * g.r * 0.8;
+        const persp = fov / (fov - z3);
+        const gx = cx + x3 * persp;
+        const gy = baseY + z3 * 0.16 + Math.sin(elapsed * 3 + gi) * 2.5;
+        const sz = 22 * persp;
+        nodes.push({
+          z: z3,
+          draw: () => {
+            ctx.save();
+            ctx.shadowColor = g.body;
+            ctx.shadowBlur = 14;
+            ctx.fillStyle = g.body;
+            ctx.fillRect(gx - sz / 2, gy - sz / 2, sz, sz * 0.88);
+            ctx.fillStyle = g.ribbon;
+            ctx.fillRect(gx - sz * 0.1, gy - sz / 2, sz * 0.2, sz * 0.88);
+            ctx.fillRect(gx - sz / 2, gy - sz * 0.12, sz, sz * 0.18);
+            ctx.restore();
+          },
+        });
+      });
+
+      // 26 tên học sinh xoay 3D quanh cây thông (chữ phát sáng lung linh giống hệt clip Drive)
+      roster.list.forEach((name, idx) => {
+        const t = 0.08 + (idx / (roster.list.length - 1)) * 0.84;
+        const r = Math.max(38, t * maxR * 1.08);
+        const th = totalAngle + idx * 1.18;
+        const x3 = Math.cos(th) * r;
+        const z3 = Math.sin(th) * r;
+        const persp = fov / (fov - z3);
+        const isWinner = idx === roster.winnerIdx && curPhase !== 'spinning';
+        const px = isWinner ? cx + (cx - cx) : cx + x3 * persp;
+        const py = topY + t * treeH + z3 * 0.12;
+        const depthNorm = (z3 / Math.max(1, r) + 1) * 0.5; // 0 sau .. 1 trước
+        const tierLit = Math.max(0, 1 - Math.abs(t - waveT) * 4.5);
+        const color = NAME_PALETTE[idx % NAME_PALETTE.length];
+
+        nodes.push({
+          z: isWinner ? 999 : z3,
+          draw: () => {
+            ctx.save();
+            const fontSize = isWinner
+              ? Math.round(24 * persp)
+              : Math.round((11.5 + depthNorm * 6 + tierLit * 2.5) * persp);
+            ctx.font = `800 ${fontSize}px "Be Vietnam Pro", system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.globalAlpha = isWinner ? 1 : Math.min(1, 0.34 + depthNorm * 0.66);
+            ctx.shadowColor = isWinner ? '#fde047' : color;
+            ctx.shadowBlur = isWinner ? 26 : 10 + tierLit * 12;
+            ctx.fillStyle = isWinner ? '#fef08a' : tierLit > 0.4 ? '#ffffff' : color;
+            ctx.fillText(name, isWinner ? cx : px, py);
+            ctx.restore();
+          },
+        });
+      });
+
+      nodes.sort((a, b) => a.z - b.z);
+      nodes.forEach((n) => n.draw());
+
+      // 7. Ngôi sao 5 cánh vàng rực rỡ trên đỉnh cây thông mang tên lớp
+      ctx.save();
+      const starPulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
+      const starOuter = 38 * starPulse;
+      const starInner = 16 * starPulse;
+      const starY = topY - 10;
+
+      // Vầng sáng lớn tỏa từ ngôi sao
+      const halo = ctx.createRadialGradient(cx, starY, 4, cx, starY, starOuter * 2.2);
+      halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+      halo.addColorStop(0.4, 'rgba(245, 158, 11, 0.42)');
+      halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, starY, starOuter * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawStar(cx, starY, starOuter, starInner);
+      const starGrad = ctx.createLinearGradient(cx, starY - starOuter, cx, starY + starOuter);
+      starGrad.addColorStop(0, '#fffbeb');
+      starGrad.addColorStop(0.45, '#fde047');
+      starGrad.addColorStop(1, '#f59e0b');
+      ctx.fillStyle = starGrad;
+      ctx.shadowColor = '#fde047';
+      ctx.shadowBlur = 24;
+      ctx.fill();
+
+      // Tên lớp / trường sáng trên ngôi sao
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#7c2d12';
+      ctx.font = '900 12px "Be Vietnam Pro", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((targetClass || school.shortCode).slice(0, 8), cx, starY + 2);
+      ctx.restore();
+
+      raf = requestAnimationFrame(render);
+    };
+
+    raf = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(raf);
+  }, [roster, school.shortCode, targetClass]);
 
   return (
     <div
-      className="relative w-full max-w-4xl h-[min(520px,calc(100dvh-170px))] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#070b24] via-[#13113a] to-[#1e1138] rounded-[2.5rem] border-4 border-amber-300/60 shadow-[0_0_60px_rgba(251,191,36,0.28)] select-none cursor-grab active:cursor-grabbing"
+      className="relative w-full max-w-4xl h-[min(540px,calc(100dvh-160px))] rounded-[2.5rem] border-4 border-amber-300/70 shadow-[0_0_65px_rgba(251,191,36,0.3)] overflow-hidden select-none cursor-grab active:cursor-grabbing"
       onPointerDown={(e) => {
-        dragRef.current = { active: true, lastX: e.clientX };
+        dragRef.current.active = true;
+        dragRef.current.lastX = e.clientX;
       }}
       onPointerMove={(e) => {
         if (!dragRef.current.active) return;
         const dx = e.clientX - dragRef.current.lastX;
         dragRef.current.lastX = e.clientX;
-        setAngle((a) => a + dx * 0.012);
+        dragRef.current.extraAngle += dx * 0.01;
       }}
       onPointerUp={() => {
         dragRef.current.active = false;
@@ -142,130 +396,59 @@ export default function ChristmasTree({
         dragRef.current.active = false;
       }}
     >
-      {/* Tuyết rơi lấp lánh */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        {snow.map((s) => (
-          <motion.span
-            key={s.id}
-            className="absolute -top-3 rounded-full bg-white/80 shadow-[0_0_8px_#fff]"
-            style={{ left: `${s.left}%`, width: s.size, height: s.size }}
-            animate={{ y: ['0%', '540px'], opacity: [0, 0.9, 0.3] }}
-            transition={{ duration: s.dur, delay: s.delay, repeat: Infinity, ease: 'linear' }}
-          />
-        ))}
-      </div>
+      <canvas ref={canvasRef} className="w-full h-full block" />
 
-      {/* Nhãn tiêu đề */}
-      <div className="absolute top-3.5 left-1/2 -translate-x-1/2 z-30 px-4 py-1 rounded-full bg-amber-950/75 border border-amber-300/60 text-amber-200 font-extrabold text-xs sm:text-sm tracking-wider uppercase backdrop-blur-md whitespace-nowrap">
-        🎄 CÂY THÔNG NOEL 3D • {school.shortCode} (Kéo để xoay 360°)
-      </div>
-
-      {/* Ngôi sao đỉnh phát sáng mang tên lớp/trường */}
-      <motion.div
-        className="relative z-30 mt-6 flex flex-col items-center"
-        animate={{ scale: [1, 1.08, 1], filter: ['drop-shadow(0 0 18px #fde047)', 'drop-shadow(0 0 34px #f59e0b)', 'drop-shadow(0 0 18px #fde047)'] }}
-        transition={{ duration: 2, repeat: Infinity }}
-      >
-        <div className="relative w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center">
-          <svg viewBox="0 0 100 100" className="w-full h-full text-amber-300" fill="currentColor" aria-hidden="true">
-            <path d="M50 3 L62 36 L97 38 L69 59 L79 93 L50 73 L21 93 L31 59 L3 38 L38 36 Z" />
-          </svg>
-          <span className="absolute text-[10px] sm:text-xs font-black text-rose-950 text-center leading-none px-1 truncate max-w-[54px]">
-            {targetClass || school.shortCode}
-          </span>
+      {/* Thanh điều khiển chủ đề (Bắc Cực Quang / Vàng Kim như clip Drive) */}
+      <div className="absolute top-3.5 left-4 right-4 z-20 flex items-center justify-between gap-2 flex-wrap pointer-events-none">
+        <div className="px-3.5 py-1 rounded-full bg-slate-950/70 border border-amber-300/50 text-amber-200 font-extrabold text-xs sm:text-sm backdrop-blur-md">
+          🎄 CÂY THÔNG LỚP EM 3D · 🎹 Piano Noel
         </div>
-      </motion.div>
-
-      {/* Thân cây thông 3D với các tên học sinh xoắn ốc */}
-      <div className="relative w-full flex-1 max-w-2xl -mt-3">
-        {/* Dải sáng vàng hình nón sau thân cây */}
-        <svg viewBox="0 0 400 320" className="pointer-events-none absolute inset-0 w-full h-full opacity-55" aria-hidden="true">
-          <defs>
-            <linearGradient id="tree-ribbon" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="50%" stopColor="#f59e0b" />
-              <stop offset="100%" stopColor="#ec4899" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M200 10 C150 45, 250 75, 165 110 C105 135, 305 165, 125 205 C65 230, 345 255, 195 290"
-            fill="none"
-            stroke="url(#tree-ribbon)"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeDasharray="6 8"
-          />
-        </svg>
-
-        {items.list.map((label, idx) => {
-          const t = idx / (items.list.length - 1); // 0 đỉnh -> 1 đáy
-          const radiusX = 36 + t * 215;
-          const yPct = 6 + t * 76;
-          const theta = angle + idx * 1.15;
-          const x = Math.cos(theta) * radiusX;
-          const z = Math.sin(theta); // -1 sau, +1 trước
-          const scale = 0.68 + (z + 1) * 0.28;
-          const opacity = 0.35 + (z + 1) * 0.325;
-          const isLit = idx === highlightIdx;
-          const isWinner = phase !== 'spinning' && idx === items.winnerPos;
-          const color = NAME_COLORS[idx % NAME_COLORS.length];
-
-          return (
-            <div
-              key={`${idx}-${label}`}
-              className="absolute left-1/2 top-0 pointer-events-none whitespace-nowrap transition-shadow duration-150"
-              style={{
-                top: `${yPct}%`,
-                transform: `translate(-50%, -50%) translateX(${x.toFixed(1)}px) scale(${isWinner ? 1.38 : scale.toFixed(2)})`,
-                opacity: isWinner ? 1 : opacity,
-                zIndex: isWinner ? 50 : Math.round((z + 1) * 20) + 5,
-              }}
-            >
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-extrabold text-xs sm:text-sm ${
-                  isWinner
-                    ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 text-rose-950 ring-4 ring-white shadow-[0_0_28px_#fde047]'
-                    : isLit
-                    ? 'bg-white/25 text-white ring-2 ring-amber-300 shadow-[0_0_16px_#fbbf24]'
-                    : 'bg-slate-950/45 border border-white/15'
-                }`}
-                style={isWinner || isLit ? undefined : { color, textShadow: `0 0 10px ${color}` }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" />
-                {label}
-              </span>
-            </div>
-          );
-        })}
-
-        {/* Hộp quà lung linh dưới chân cây thông */}
-        <div className="pointer-events-none absolute bottom-1 inset-x-0 h-12" aria-hidden="true">
-          {GIFT_BOXES.map((g, i) => (
-            <motion.div
-              key={i}
-              className={`absolute bottom-1 w-9 h-8 rounded-lg bg-gradient-to-br ${g.bg} shadow-lg border border-white/40`}
-              style={{ left: g.left }}
-              animate={{ y: [0, -4, 0] }}
-              transition={{ duration: 2 + i * 0.25, repeat: Infinity }}
-            >
-              <span className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-1.5 ${g.ribbon}`} />
-              <span className={`absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 ${g.ribbon}`} />
-            </motion.div>
-          ))}
+        <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => setThemeMode('aurora')}
+            className={`px-3 py-1 rounded-full text-xs font-extrabold border transition cursor-pointer ${
+              themeMode === 'aurora'
+                ? 'bg-indigo-500 text-white border-indigo-200'
+                : 'bg-slate-950/60 text-slate-200 border-white/20 hover:bg-slate-900'
+            }`}
+          >
+            🌌 Bắc Cực Quang
+          </button>
+          <button
+            type="button"
+            onClick={() => setThemeMode('gold')}
+            className={`px-3 py-1 rounded-full text-xs font-extrabold border transition cursor-pointer ${
+              themeMode === 'gold'
+                ? 'bg-amber-400 text-slate-950 border-amber-100'
+                : 'bg-slate-950/60 text-amber-100 border-white/20 hover:bg-slate-900'
+            }`}
+          >
+            ✨ Vàng Kim
+          </button>
         </div>
       </div>
 
-      {/* Bảng công bố người thắng nổi bật */}
+      {/* Ghi chú tương tác dưới chân cây */}
+      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1 rounded-full bg-slate-950/65 text-amber-100/90 text-xs font-bold border border-white/15 whitespace-nowrap">
+        {phase === 'spinning'
+          ? '✨ Kéo chuột xoay 360° · Đang thắp sáng từng tầng tìm học sinh may mắn...'
+          : phase === 'locking'
+          ? '⭐ Ngôi sao đang khóa mục tiêu...'
+          : '🎉 Đã chọn được học sinh may mắn!'}
+      </div>
+
+      {/* Màn công bố người trúng */}
       {phase === 'revealed' && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.6 }}
+          initial={{ opacity: 0, scale: 0.55 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 16 }}
-          className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          transition={{ type: 'spring', stiffness: 240, damping: 16 }}
+          className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
         >
-          <div className="px-8 py-6 rounded-3xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-4 border-amber-200 text-white text-center shadow-[0_0_60px_rgba(251,191,36,0.85)]">
-            <div className="text-sm font-black uppercase tracking-widest text-amber-100">
-              🎄 Ngôi Sao Cây Thông Đã Chọn 🎄
+          <div className="px-8 py-6 rounded-3xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 border-4 border-amber-200 text-white text-center shadow-[0_0_70px_rgba(251,191,36,0.9)]">
+            <div className="text-sm sm:text-base font-black uppercase tracking-widest text-amber-100">
+              🎄 NGÔI SAO CÂY THÔNG ĐÃ CHỌN 🎄
             </div>
             <div className="text-3xl sm:text-5xl font-black mt-2 drop-shadow-md">
               {targetDisplayText}

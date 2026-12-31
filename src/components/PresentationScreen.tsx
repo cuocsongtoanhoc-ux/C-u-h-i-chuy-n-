@@ -1457,7 +1457,7 @@ export default function PresentationScreen({
                         : 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     }`}
                   >
-                    🎮 6 Minigame chọn học sinh
+                    🎮 9 Minigame chọn học sinh
                   </span>
                 </div>
 
@@ -1559,7 +1559,7 @@ export default function PresentationScreen({
                 Chọn một trong 9 trò chơi (hoặc nhấn phím 1–9) để tìm học sinh may mắn trả lời:
               </p>
 
-              {/* 6 Minigames Grid */}
+              {/* 9 Minigames Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 mb-5">
                 {minigameCards.map((game, idx) => (
                   <motion.button

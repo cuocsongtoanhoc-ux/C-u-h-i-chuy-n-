@@ -2203,7 +2203,7 @@ D. Cần Thơ
               <span>BẮT ĐẦU TRÌNH CHIẾU SINH HOẠT CHUYÊN ĐỀ</span>
             </button>
             <div className={`flex items-center justify-center gap-3 mt-3 text-xs sm:text-sm font-semibold ${appTheme.textSecondary}`}>
-              <span>⚡ 6 Minigame sôi động</span>
+              <span>⚡ 9 Minigame sôi động</span>
               <span>·</span>
               <span>🎙️ Giọng đọc MC AI</span>
               <span>·</span>
