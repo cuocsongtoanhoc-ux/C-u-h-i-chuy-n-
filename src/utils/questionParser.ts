@@ -3,7 +3,7 @@ import { Question, QuestionMedia, QuestionVisual } from '../types';
 /**
  * Ultra-forgiving parser for Vietnamese school quiz questions.
  * Supports:
- * - Multiple-choice (A-D) and True/False (Đúng / Sai)
+ * - Multiple-choice (A-D), True/False (Đúng / Sai) and Short answer ("Trả lời ngắn: ...")
  * - Textbook STEM visuals: "[HINH_VE: {...json...}]"
  * - Media tags: "[ANH: url | caption]" and "[AM_THANH: url | caption]"
  */
@@ -37,6 +37,7 @@ export function parseFlexibleQuestions(rawText: string): {
   let curExplanation = '';
   let curVisual: QuestionVisual | undefined = undefined;
   let curMedia: QuestionMedia | undefined = undefined;
+  let curShort: string[] = [];
 
   const finalizeCurrentQuestion = () => {
     if (!curQuestionText.trim()) return;
@@ -49,7 +50,20 @@ export function parseFlexibleQuestions(rawText: string): {
       cleanText = curQuestionText.trim();
     }
 
-    if (curOptions.length >= 2) {
+    if (curShort.length > 0 && curOptions.length === 0) {
+      const built: Question = {
+        question: cleanText,
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: curShort[0],
+      };
+      if (curShort.length > 1) built.acceptedAnswers = curShort.slice(1);
+      if (curExplanation.trim()) built.explanation = curExplanation.trim();
+      if (curVisual) built.visual = curVisual;
+      if (curMedia) built.media = curMedia;
+      questions.push(built);
+    } else if (curOptions.length >= 2) {
       const isTF = isTrueFalseOptions(curOptions);
       let finalOptions: string[];
       if (isTF) {
@@ -130,6 +144,7 @@ export function parseFlexibleQuestions(rawText: string): {
     curExplanation = '';
     curVisual = undefined;
     curMedia = undefined;
+    curShort = [];
   };
 
   const isQuestionStart = (line: string): boolean => {
@@ -193,6 +208,16 @@ export function parseFlexibleQuestions(rawText: string): {
     if (isQuestionStart(trimmed)) {
       finalizeCurrentQuestion();
       curQuestionText = trimmed;
+      continue;
+    }
+
+    // Short-answer line: "Trả lời ngắn: Hà Nội | Ha Noi" (extra accepted spellings split by |)
+    const shortMatch = trimmed.match(/^(?:trả\s*lời\s*ngắn|đáp\s*án\s*ngắn|đáp\s*số)\s*[:\.]\s*(.+)$/i);
+    if (shortMatch) {
+      curShort = shortMatch[1]
+        .split('|')
+        .map((x) => x.trim())
+        .filter(Boolean);
       continue;
     }
 
@@ -303,6 +328,15 @@ export function formatQuestionsToManualText(questions: Question[]): string {
 
   return questions
     .map((q, idx) => {
+      if (q.questionType === 'short_answer') {
+        const answers = [q.answerText || '', ...(q.acceptedAnswers || [])].filter(Boolean).join(' | ');
+        const expShort = q.explanation ? `\nGiải thích: ${q.explanation}` : '';
+        const mediaShort = q.media?.url
+          ? `\n[${q.media.type === 'audio' ? 'AM_THANH' : 'ANH'}: ${q.media.url}${q.media.caption ? ` | ${q.media.caption}` : ''}]`
+          : '';
+        const visualShort = q.visual ? `\n[HINH_VE: ${JSON.stringify(q.visual)}]` : '';
+        return `Câu ${idx + 1}: ${q.question}\nTrả lời ngắn: ${answers}${expShort}${mediaShort}${visualShort}`;
+      }
       const letters = ['A', 'B', 'C', 'D'];
       const opts = q.options
         .map((opt, oIdx) => `${letters[oIdx]}. ${opt}`)

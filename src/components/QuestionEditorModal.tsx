@@ -26,6 +26,8 @@ export default function QuestionEditorModal({
   const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState<string[]>(['', '', '', '']);
   const [correctAnswer, setCorrectAnswer] = useState<number>(0);
+  const [answerText, setAnswerText] = useState('');
+  const [altAnswers, setAltAnswers] = useState('');
   const [explanation, setExplanation] = useState('');
   const [mediaType, setMediaType] = useState<'none' | 'image' | 'audio'>('none');
   const [mediaUrl, setMediaUrl] = useState('');
@@ -39,10 +41,14 @@ export default function QuestionEditorModal({
 
     if (isOpen) {
       if (initialQuestion) {
+        const isShort =
+          initialQuestion.questionType === 'short_answer' || initialQuestion.options.length === 0;
         const isTF =
-          initialQuestion.questionType === 'true_false' ||
-          initialQuestion.options.length === 2;
-        setQuestionType(isTF ? 'true_false' : 'multiple_choice');
+          !isShort &&
+          (initialQuestion.questionType === 'true_false' || initialQuestion.options.length === 2);
+        setQuestionType(isShort ? 'short_answer' : isTF ? 'true_false' : 'multiple_choice');
+        setAnswerText(initialQuestion.answerText || '');
+        setAltAnswers((initialQuestion.acceptedAnswers || []).join(' | '));
         setQuestionText(initialQuestion.question || '');
         if (isTF) {
           setOptions([
@@ -70,6 +76,8 @@ export default function QuestionEditorModal({
         setQuestionText('');
         setOptions(['', '', '', '']);
         setCorrectAnswer(0);
+        setAnswerText('');
+        setAltAnswers('');
         setExplanation('');
         setMediaType('none');
         setMediaUrl('');
@@ -92,6 +100,9 @@ export default function QuestionEditorModal({
 
   const handleTypeChange = (nextType: QuestionType) => {
     setQuestionType(nextType);
+    if (nextType === 'short_answer') {
+      return;
+    }
     if (nextType === 'true_false') {
       setOptions(['Đúng', 'Sai']);
       setCorrectAnswer((c) => (c > 1 ? 0 : c));
@@ -154,13 +165,24 @@ export default function QuestionEditorModal({
       return;
     }
 
-    const cleanOpts = options.map((o) => o.trim());
-    if (cleanOpts.some((o) => !o)) {
+    const cleanAnswer = answerText.trim();
+    const isShortType = questionType === 'short_answer';
+    if (isShortType && !cleanAnswer) {
+      setError('Vui lòng nhập đáp án đúng cho câu trả lời ngắn.');
+      return;
+    }
+    const cleanAlts = altAnswers
+      .split('|')
+      .map((a) => a.trim())
+      .filter(Boolean);
+
+    const cleanOpts = isShortType ? [] : options.map((o) => o.trim());
+    if (!isShortType && cleanOpts.some((o) => !o)) {
       setError('Vui lòng nhập đầy đủ nội dung tất cả các phương án.');
       return;
     }
 
-    const safeAns = Math.min(Math.max(0, correctAnswer), cleanOpts.length - 1);
+    const safeAns = isShortType ? 0 : Math.min(Math.max(0, correctAnswer), cleanOpts.length - 1);
     const builtMedia: QuestionMedia | undefined =
       mediaType !== 'none' && mediaUrl.trim()
         ? {
@@ -175,6 +197,9 @@ export default function QuestionEditorModal({
       options: cleanOpts,
       correctAnswer: safeAns,
       questionType,
+      ...(isShortType
+        ? { answerText: cleanAnswer, acceptedAnswers: cleanAlts.length ? cleanAlts : undefined }
+        : {}),
       explanation: explanation.trim() || undefined,
       visual: initialQuestion?.visual,
       media: builtMedia,
@@ -208,7 +233,7 @@ export default function QuestionEditorModal({
                   : `Chỉnh Sửa Câu Hỏi Số ${questionIndex + 1}`}
               </h1>
               <p className="text-xs text-sky-100 mt-0.5">
-                Hỗ trợ công thức Toán-Lý-Hóa ($...$, \ce&#123;...&#125;), trắc nghiệm 4 đáp án, Đúng/Sai và hình ảnh/âm thanh
+                Hỗ trợ công thức Toán-Lý-Hóa ($...$, \ce&#123;...&#125;), trắc nghiệm 4 đáp án, Đúng/Sai, trả lời ngắn và hình ảnh/âm thanh
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -261,7 +286,23 @@ export default function QuestionEditorModal({
                   <MathVisualRenderer visual={initialQuestion.visual} compact />
                 )}
 
-                <div className="grid sm:grid-cols-2 gap-2.5 pt-2">
+                {questionType === 'short_answer' && (
+                  <div className="flex flex-wrap gap-1.5 pt-2" aria-label="Đáp án trả lời ngắn">
+                    {(answerText.trim() || '?').split('').map((ch, i) =>
+                      ch === ' ' ? (
+                        <span key={i} className="w-3" />
+                      ) : (
+                        <span
+                          key={i}
+                          className="w-9 h-10 rounded-lg bg-gradient-to-b from-fuchsia-500 to-indigo-600 text-white font-black flex items-center justify-center shadow"
+                        >
+                          {ch.toUpperCase()}
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
+                <div className={`grid sm:grid-cols-2 gap-2.5 pt-2 ${questionType === 'short_answer' ? 'hidden' : ''}`}>
                   {options.map((opt, idx) => (
                     <div
                       key={idx}
@@ -323,6 +364,17 @@ export default function QuestionEditorModal({
                 >
                   Đúng / Sai (2 lựa chọn)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleTypeChange('short_answer')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    questionType === 'short_answer'
+                      ? 'bg-fuchsia-600 text-white border-fuchsia-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  ✍️ Trả lời ngắn
+                </button>
               </div>
 
               {/* Question Body */}
@@ -344,8 +396,41 @@ export default function QuestionEditorModal({
                 />
               </div>
 
+              {questionType === 'short_answer' && (
+                <div className="space-y-2 rounded-2xl border border-fuchsia-200 bg-fuchsia-50/70 p-3.5">
+                  <label htmlFor="qe-short-answer" className="block text-xs font-extrabold uppercase tracking-wider text-fuchsia-800">
+                    Đáp án đúng *
+                  </label>
+                  <input
+                    id="qe-short-answer"
+                    type="text"
+                    value={answerText}
+                    onChange={(e) => {
+                      setAnswerText(e.target.value);
+                      setError('');
+                    }}
+                    placeholder="Ví dụ: Hà Nội"
+                    className="w-full px-3 py-2 bg-white border border-fuchsia-200 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                  />
+                  <label htmlFor="qe-alt-answers" className="block text-xs font-bold text-slate-600">
+                    Các cách viết khác được chấp nhận (ngăn cách bằng dấu |)
+                  </label>
+                  <input
+                    id="qe-alt-answers"
+                    type="text"
+                    value={altAnswers}
+                    onChange={(e) => setAltAnswers(e.target.value)}
+                    placeholder="Ví dụ: Ha Noi | Thủ đô Hà Nội"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Khi chấm, hệ thống bỏ qua hoa/thường, dấu tiếng Việt và dấu câu.
+                  </p>
+                </div>
+              )}
+
               {/* Options */}
-              <div>
+              <div className={questionType === 'short_answer' ? 'hidden' : ''}>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
                     Các phương án &amp; Đáp án đúng *

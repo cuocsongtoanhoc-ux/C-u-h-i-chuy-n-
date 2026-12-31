@@ -10,6 +10,58 @@ export interface ThematicTemplatePack {
 
 export const THEMATIC_TEMPLATE_PACKS: ThematicTemplatePack[] = [
   {
+    id: 'vui_hoc_tra_loi_ngan',
+    title: 'Vui học – Trả lời ngắn',
+    badge: 'Trả lời ngắn · 5 câu',
+    description: 'Bộ câu hỏi không có phương án A–D: học sinh tự nghĩ và nói/viết đáp án ngắn',
+    questions: [
+      {
+        question: 'Thủ đô của nước Việt Nam là thành phố nào?',
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: 'Hà Nội',
+        acceptedAnswers: ['Ha Noi', 'Thủ đô Hà Nội'],
+        explanation: 'Hà Nội là thủ đô của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.',
+      },
+      {
+        question: 'Kết quả của phép tính 12 × 12 là bao nhiêu?',
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: '144',
+        explanation: '12 × 12 = 144.',
+      },
+      {
+        question: 'Hành tinh nào gần Mặt Trời nhất trong Hệ Mặt Trời?',
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: 'Sao Thủy',
+        acceptedAnswers: ['Thủy tinh', 'Sao Thuy'],
+        explanation: 'Sao Thủy là hành tinh gần Mặt Trời nhất.',
+      },
+      {
+        question: 'Con vật nào được mệnh danh là "chúa sơn lâm"?',
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: 'Hổ',
+        acceptedAnswers: ['Con hổ', 'Cọp', 'Hùm'],
+        explanation: 'Hổ (cọp) được gọi là chúa sơn lâm – vua của rừng xanh.',
+      },
+      {
+        question: 'Nước sôi ở bao nhiêu độ C trong điều kiện áp suất thường?',
+        options: [],
+        correctAnswer: 0,
+        questionType: 'short_answer',
+        answerText: '100',
+        acceptedAnswers: ['100 độ', '100 độ C', '100°C'],
+        explanation: 'Ở áp suất khí quyển tiêu chuẩn, nước sôi ở 100°C.',
+      },
+    ],
+  },
+  {
     id: 'atgt_hoc_duong',
     title: 'An toàn giao thông học đường',
     badge: 'ATGT · 5 câu',

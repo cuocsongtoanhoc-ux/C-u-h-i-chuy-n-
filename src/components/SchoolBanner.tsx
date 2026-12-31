@@ -120,6 +120,7 @@ export default function SchoolBanner({
             <h1 className="text-xl sm:text-2xl 2xl:text-3xl font-black text-white tracking-wide uppercase drop-shadow-md leading-tight [text-wrap:balance]">
               HỆ THỐNG TRÌNH CHIẾU SINH HOẠT CHUYÊN ĐỀ
             </h1>
+            <div className="vts-rainbow-bar mt-2 w-40 max-w-full" aria-hidden="true" />
             {school.isDefaultVTS ? (
               <p className="text-sky-100 text-xs sm:text-sm font-semibold mt-1.5 leading-snug">
                 6 Minigame Chọn Học Sinh • Toán-Lý-Hóa Chuẩn SGK • Đố Vui Sân Khấu Sôi Động

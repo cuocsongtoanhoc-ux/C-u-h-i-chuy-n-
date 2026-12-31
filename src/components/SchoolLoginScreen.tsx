@@ -375,7 +375,7 @@ export default function SchoolLoginScreen({
                     showRibbon={true}
                   />
 
-                  <h1 className="mt-7 text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-snug [text-wrap:balance]">
+                  <h1 className="vts-rise mt-7 text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-snug [text-wrap:balance]">
                     {activePreviewProfile.fullName}
                   </h1>
 
@@ -441,7 +441,7 @@ export default function SchoolLoginScreen({
             <div className={`flex-1 rounded-3xl p-6 sm:p-9 flex flex-col justify-between ${appTheme.cardSurface}`}>
               <div>
                 <div className="mb-6">
-                  <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight [text-wrap:balance] ${appTheme.textPrimary}`}>
+                  <h2 className={`vts-rise text-2xl sm:text-3xl font-extrabold tracking-tight [text-wrap:balance] ${appTheme.textPrimary}`}>
                     Đăng nhập cổng trường học
                   </h2>
                   <p className={`mt-2 text-sm sm:text-base leading-relaxed ${appTheme.textSecondary}`}>

@@ -8,6 +8,8 @@ import SchoolLoginScreen from './components/SchoolLoginScreen';
 import SetupScreen from './components/SetupScreen';
 import PresentationScreen from './components/PresentationScreen';
 import StageEffectsOverlay from './components/StageEffectsOverlay';
+import WelcomePiano from './components/WelcomePiano';
+import AmbientBackground from './components/AmbientBackground';
 import {
   Question,
   ClassData,
@@ -94,6 +96,8 @@ function AppShell() {
   if (!hasEnteredPortal) {
     return (
       <div className={`min-h-dvh relative transition-colors duration-300 ${theme.pageCanvas}`}>
+        <AmbientBackground />
+        <WelcomePiano />
         <StageEffectsOverlay enableInteractiveBursts={false} />
         <div className="relative z-10">
           <SchoolLoginScreen
@@ -118,6 +122,7 @@ function AppShell() {
         key={schoolProfile.schoolId}
         className={`min-h-dvh relative font-sans selection:bg-amber-300 selection:text-slate-950 transition-colors duration-300 ${theme.pageCanvas}`}
       >
+        {mode === 'setup' && <AmbientBackground />}
         <StageEffectsOverlay enableInteractiveBursts={mode === 'presentation'} />
         <div className="relative z-10">
           {/* Keep SetupScreen mounted (hidden while presenting) so returning never loses unsaved questions or settings */}

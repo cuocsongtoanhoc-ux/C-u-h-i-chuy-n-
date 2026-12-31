@@ -733,6 +733,10 @@ export function buildMCQuestionScript(
     })
     .join(' ');
 
+  if (options.length === 0) {
+    return `${intro} ${sanitizeMathForSpeech(question)}. Đây là câu hỏi trả lời ngắn, xin mời học sinh đưa ra câu trả lời của mình!`;
+  }
+
   return `${intro} ${sanitizeMathForSpeech(question)}. ${optionParts} Xin mời học sinh đưa ra lựa chọn!`;
 }
 

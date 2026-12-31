@@ -52,6 +52,8 @@ import {
   Plus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import ShortAnswerBoard, { MAX_SHORT_ANSWER_HINTS } from './ShortAnswerBoard';
+import { isShortAnswerQuestion, checkShortAnswer } from '../utils/shortAnswer';
 import {
   playQuestionEnter,
   playCorrectAnswerSound,
@@ -59,6 +61,8 @@ import {
   playDramaticLockingLoop,
   playWrongAnswerSound,
   playWinnerFanfare,
+  playHintSparkle,
+  playShortAnswerReveal,
   playTick,
   setSoundMuted,
   getSoundMuted,
@@ -172,6 +176,8 @@ export default function PresentationScreen({
 
   // Interactive Answer Selection & Locking States
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [typedAnswer, setTypedAnswer] = useState('');
+  const [hintCount, setHintCount] = useState(0);
   const [isLocking, setIsLocking] = useState(false);
   const [lockingPhase, setLockingPhase] = useState(0);
   const [resultBanner, setResultBanner] = useState<ResultBannerState | null>(null);
@@ -408,6 +414,8 @@ export default function PresentationScreen({
   const proceedToQuestion = useCallback(() => {
     clearLockingTimers();
     setSelectedAnswer(null);
+    setTypedAnswer('');
+    setHintCount(0);
     setIsLocking(false);
     setResultBanner(null);
     setShowExplanation(true);
@@ -454,6 +462,77 @@ export default function PresentationScreen({
 
       const currentQ = questions[currentQIndex];
       if (!currentQ) return;
+
+      // ===== Câu hỏi trả lời ngắn =====
+      if (isShortAnswerQuestion(currentQ)) {
+        const expected = currentQ.answerText || '';
+        const answered = typedAnswer.trim() !== '';
+        const isShortCorrect = answered && checkShortAnswer(currentQ, typedAnswer);
+        setRoundRecords((prev) => {
+          const record: SessionRoundRecord = {
+            questionIndex: currentQIndex,
+            questionText: currentQ.question,
+            playerDisplay: selectedResult.displayText,
+            className: selectedResult.className,
+            selectedOption: answered ? 0 : null,
+            correctAnswer: 0,
+            isCorrect: answered ? isShortCorrect : true,
+            answeredAt: Date.now(),
+            typedAnswer: answered ? typedAnswer.trim() : undefined,
+          };
+          const idx = prev.findIndex((r) => r.questionIndex === currentQIndex);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = record;
+            return copy;
+          }
+          return [...prev, record].sort((a, b) => a.questionIndex - b.questionIndex);
+        });
+
+        let speech = `Đáp án chính xác là: ${expected}!`;
+        if (answered && isShortCorrect) {
+          playWinnerFanfare();
+          playShortAnswerReveal(true);
+          triggerFullScreenFireworks(4000);
+          triggerStarBurst();
+          setResultBanner({
+            isCorrect: true,
+            title: '🎉 XUẤT SẮC! CÂU TRẢ LỜI HOÀN TOÀN CHÍNH XÁC!',
+            subtitle: `Chúc mừng ${selectedResult.displayText} đã trả lời đúng: "${expected}"!`,
+          });
+          speech = `Chúc mừng ${selectedResult.displayText} đã trả lời chính xác! Đáp án là: ${expected}!`;
+        } else if (answered) {
+          playShortAnswerReveal(false);
+          playWrongAnswerSound();
+          setResultBanner({
+            isCorrect: false,
+            title: '💡 CHƯA ĐÚNG RỒI! ĐỪNG BUỒN NHÉ!',
+            subtitle: `Bạn trả lời: "${typedAnswer.trim()}". Đáp án đúng là: "${expected}". Cố gắng lên nhé!`,
+          });
+          speech = `Chưa chính xác rồi ${selectedResult.displayText} ơi, đừng buồn nhé! Đáp án đúng là: ${expected}. Lần sau bạn sẽ làm tốt hơn!`;
+        } else {
+          playWinnerFanfare();
+          playShortAnswerReveal(true);
+          triggerFullScreenFireworks(3200);
+          setResultBanner({
+            isCorrect: true,
+            title: '✨ ĐÁP ÁN CHÍNH XÁC',
+            subtitle: expected,
+          });
+        }
+        if (autoSpeakQuestion) {
+          setIsSpeaking(true);
+          speakQuestion(speech, {
+            genderPreference: currentVoicePref,
+            rate: 1.1,
+            onStart: () => setIsSpeaking(true),
+            onEnd: () => setIsSpeaking(false),
+            onError: () => setIsSpeaking(false),
+          });
+        }
+        return;
+      }
+
       const correctIdx = currentQ.correctAnswer;
       const correctLetter = String.fromCharCode(65 + correctIdx);
       const correctText = currentQ.options[correctIdx] || '';
@@ -573,6 +652,7 @@ export default function PresentationScreen({
     selectedResult.className,
     selectedResult.displayText,
     stopCountdown,
+    typedAnswer,
   ]);
 
   const jumpToQuestion = useCallback(
@@ -1876,6 +1956,13 @@ export default function PresentationScreen({
                     <button
                       type="button"
                       onClick={() => {
+                        if (isShortAnswerQuestion(currentQ)) {
+                          const text = resultBanner.isCorrect
+                            ? `Chúc mừng ${selectedResult.displayText}! Đáp án chính xác là: ${currentQ.answerText}!`
+                            : `Đừng buồn nhé ${selectedResult.displayText}! Đáp án đúng là: ${currentQ.answerText}.`;
+                          speakQuestion(text, { genderPreference: currentVoicePref, rate: 1.1 });
+                          return;
+                        }
                         const speech = resultBanner.isCorrect
                           ? buildMCCelebrationScript(
                               selectedResult.displayText,
@@ -1901,7 +1988,27 @@ export default function PresentationScreen({
               )}
 
               {/* Options Grid (2 columns — cleanly fits 4 MCQs or 2 True/False cards above the fold) */}
-              <div className="grid sm:grid-cols-2 gap-3 sm:gap-4">
+              {isShortAnswerQuestion(currentQ) && (
+                <ShortAnswerBoard
+                  answer={currentQ.answerText || ''}
+                  revealed={screenState === 'SHOW_ANSWER'}
+                  isLocking={isLocking}
+                  lockingPhase={lockingPhase}
+                  isCorrect={Boolean(resultBanner?.isCorrect) && typedAnswer.trim() !== ''}
+                  hintCount={hintCount}
+                  typed={typedAnswer}
+                  enableSpring={enableSpring}
+                  onTypedChange={setTypedAnswer}
+                  onHint={() => {
+                    if (hintCount < MAX_SHORT_ANSWER_HINTS) {
+                      playHintSparkle();
+                      setHintCount((c) => c + 1);
+                    }
+                  }}
+                  onSubmit={handleRevealAnswer}
+                />
+              )}
+              <div className={`grid sm:grid-cols-2 gap-3 sm:gap-4 ${isShortAnswerQuestion(currentQ) ? 'hidden' : ''}`}>
                 {currentQ.options.map((opt, i) => {
                   const isCorrect = currentQ.correctAnswer === i;
                   const isSelected = selectedAnswer === i;
@@ -2055,6 +2162,10 @@ export default function PresentationScreen({
                     isLocking ? (
                       <span className="text-amber-500 flex items-center gap-2 animate-pulse">
                         <Sparkles size={16} /> Đang hồi hộp chốt đáp án...
+                      </span>
+                    ) : isShortAnswerQuestion(currentQ) ? (
+                      <span className={`flex items-center gap-2 ${appTheme.textSecondary}`}>
+                        ✍️ Ghi lại câu trả lời của học sinh (có thể dùng nút Gợi ý) rồi nhấn CHỐT ĐÁP ÁN:
                       </span>
                     ) : selectedAnswer !== null ? (
                       <span

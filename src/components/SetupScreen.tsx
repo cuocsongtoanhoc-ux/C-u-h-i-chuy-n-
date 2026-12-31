@@ -1398,6 +1398,11 @@ D. Cần Thơ
                                     }`}>
                                       Câu {qIndex + 1}
                                     </span>
+                                    {q.questionType === 'short_answer' && (
+                                      <span className="inline-block px-1.5 py-0.5 rounded-md bg-fuchsia-500/20 text-fuchsia-700 dark:text-fuchsia-200 text-[11px] font-bold mr-1.5">
+                                        ✍️ Trả lời ngắn
+                                      </span>
+                                    )}
                                     {q.questionType === 'true_false' && (
                                       <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 text-[11px] font-bold mr-1.5">
                                         Đúng/Sai
@@ -1491,7 +1496,18 @@ D. Cần Thơ
                                   </div>
                                 )}
 
-                                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {q.questionType === 'short_answer' && (
+                                  <div className="mt-2.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-bold flex flex-wrap items-center gap-x-2">
+                                    <CheckCircle size={14} className="text-emerald-600 shrink-0" />
+                                    <span>Đáp án: {q.answerText}</span>
+                                    {q.acceptedAnswers && q.acceptedAnswers.length > 0 && (
+                                      <span className="text-xs font-medium text-emerald-800/80">
+                                        (cũng chấp nhận: {q.acceptedAnswers.join(' · ')})
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className={`mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 ${q.questionType === 'short_answer' ? 'hidden' : ''}`}>
                                   {q.options.map((opt, oIndex) => {
                                     const isCorrect = q.correctAnswer === oIndex;
                                     return (
