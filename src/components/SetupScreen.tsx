@@ -303,6 +303,7 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
 
   // Direct Visual Question Editor & Thematic Templates State
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editorDefaultType, setEditorDefaultType] = useState<'multiple_choice' | 'true_false' | 'short_answer'>('multiple_choice');
   const [editingQuestionIdx, setEditingQuestionIdx] = useState<number | null>(null);
   const [showTemplatesBar, setShowTemplatesBar] = useState(false);
 
@@ -1211,6 +1212,21 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
                     <Wand2 size={14} />
                     <span>AI Tạo Đề Mới</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQTab('manual');
+                      setEditingQuestionIdx(null);
+                      setEditorDefaultType('short_answer');
+                      setIsEditorOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap bg-gradient-to-r from-fuchsia-600 via-pink-500 to-amber-500 text-white shadow-sm hover:brightness-110"
+                    title="Soạn câu hỏi Trả lời ngắn mới"
+                  >
+                    <span>✍️</span>
+                    <span>Soạn Trả Lời Ngắn</span>
+                  </button>
                 </div>
 
                 <button
@@ -1245,12 +1261,25 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
                           type="button"
                           onClick={() => {
                             setEditingQuestionIdx(null);
+                            setEditorDefaultType('short_answer');
+                            setIsEditorOpen(true);
+                          }}
+                          className="text-xs sm:text-sm font-black px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:brightness-110 text-white flex items-center gap-1.5 transition shadow-md shadow-pink-500/30 cursor-pointer"
+                          title="Tạo ngay câu hỏi dạng Trả lời ngắn (ô chữ lật màu, gợi ý & âm thanh)"
+                        >
+                          <span>✍️</span> Tạo câu Trả lời ngắn
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQuestionIdx(null);
+                            setEditorDefaultType('multiple_choice');
                             setIsEditorOpen(true);
                           }}
                           className="text-xs sm:text-sm font-black px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 transition shadow-xs cursor-pointer"
                           title="Thêm trực tiếp một câu hỏi trắc nghiệm, Đúng/Sai hoặc kèm ảnh/âm thanh"
                         >
-                          <PlusCircle size={14} /> Thêm câu mới
+                          <PlusCircle size={14} /> Thêm câu trắc nghiệm
                         </button>
                         <button
                           type="button"
@@ -2216,6 +2245,7 @@ D. Cần Thơ
       <QuestionEditorModal
         isOpen={isEditorOpen}
         questionIndex={editingQuestionIdx}
+        defaultQuestionType={editorDefaultType}
         initialQuestion={editingQuestionIdx !== null ? questions[editingQuestionIdx] : undefined}
         onClose={() => setIsEditorOpen(false)}
         onSave={handleSaveEditedQuestion}

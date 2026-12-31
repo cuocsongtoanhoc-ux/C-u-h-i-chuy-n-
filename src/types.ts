@@ -249,7 +249,10 @@ export type MinigameType =
   | 'SLOT'            // 🎰 Máy Bấm Số Jackpot Vegas
   | 'ROCKET'          // 🚀 Tên Lửa Vũ Trụ VTS
   | 'CHEST'           // 🎁 Rương Bí Ẩn Ma Thuật
-  | 'FLYING_AVATARS'; // 🛸 Biệt Đội Avatar Bay Lượn
+  | 'FLYING_AVATARS'  // 🛸 Biệt Đội Avatar Bay Lượn
+  | 'CHRISTMAS_TREE'  // 🎄 Cây Thông Noel 3D
+  | 'RUBIK'           // 🧊 Khối Rubik 3D May Mắn
+  | 'LUCKY_MONEY';    // 🧧 Lì Xì Tết Vui Nhộn
 
 export interface SavedSession {
   id: string;

@@ -16,6 +16,9 @@ import SlotMachine from './animations/SlotMachine';
 import RocketRace from './animations/RocketRace';
 import MysteryChest from './animations/MysteryChest';
 import FlyingAvatars from './animations/FlyingAvatars';
+import ChristmasTree from './animations/ChristmasTree';
+import RubikCube from './animations/RubikCube';
+import LuckyMoney from './animations/LuckyMoney';
 import SchoolBanner from './SchoolBanner';
 import SchoolLogo from './SchoolLogo';
 import AppearanceToolbar from './AppearanceToolbar';
@@ -821,6 +824,9 @@ export default function PresentationScreen({
           '4': 'ROCKET',
           '5': 'CHEST',
           '6': 'FLYING_AVATARS',
+          '7': 'CHRISTMAS_TREE',
+          '8': 'RUBIK',
+          '9': 'LUCKY_MONEY',
         };
         if (gameMap[key]) {
           e.preventDefault();
@@ -970,9 +976,53 @@ export default function PresentationScreen({
       desc: 'Avatar bay ngẫu nhiên kèm âm thanh vui nhộn',
       gradient: 'from-indigo-500 via-sky-600 to-cyan-500 hover:from-indigo-600 hover:via-sky-700 hover:to-cyan-600',
       shadow: 'shadow-sky-400/40',
+    },
+    {
+      type: 'CHRISTMAS_TREE',
+      shortcut: '7',
+      icon: '🎄',
+      title: 'Cây Thông Noel 3D',
+      desc: 'Tên học sinh xoắn ốc phát sáng quanh cây thông',
+      gradient: 'from-emerald-600 via-teal-600 to-amber-500 hover:from-emerald-700 hover:to-amber-600',
+      shadow: 'shadow-emerald-400/40',
+      isNew: true,
+    },
+    {
+      type: 'RUBIK',
+      shortcut: '8',
+      icon: '🧊',
+      title: 'Khối Rubik 3D',
+      desc: 'Xoay Rubik 3D chọn đúng Ô Sáng May Mắn',
+      gradient: 'from-sky-500 via-indigo-600 to-fuchsia-600 hover:from-sky-600 hover:to-fuchsia-700',
+      shadow: 'shadow-indigo-400/40',
+      isNew: true,
+    },
+    {
+      type: 'LUCKY_MONEY',
+      shortcut: '9',
+      icon: '🧧',
+      title: 'Lì Xì Tết Vui Nhộn',
+      desc: 'Nhân vật chạy nhảy đón bao lì xì vàng may mắn',
+      gradient: 'from-red-600 via-rose-600 to-amber-500 hover:from-red-700 hover:to-amber-600',
+      shadow: 'shadow-rose-400/45',
       isNew: true,
     },
   ];
+
+  // Danh sách tên ứng viên cho các minigame 3D mới
+  const candidateLabels =
+    selectionMode !== 'class_stt' && customStudents.length > 0
+      ? customStudents.map((st) => st.name)
+      : (() => {
+          const cls = getAvailableClassNames();
+          const out: string[] = [];
+          const count = Math.min(24, Math.max(12, classConfig.maxSTT || 20));
+          for (let i = 1; i <= count; i++) {
+            const c = cls[(i - 1) % Math.max(1, cls.length)] || selectedResult.className || 'Lớp';
+            out.push(`${c} · STT ${String(i).padStart(2, '0')}`);
+          }
+          return out;
+        })();
 
   const enableSpring = motionLevel !== 'off';
 
@@ -1506,7 +1556,7 @@ export default function PresentationScreen({
                 Câu Hỏi Số {currentQIndex + 1} / {questions.length}
               </h2>
               <p className={`text-sm sm:text-base mb-5 font-semibold ${appTheme.textSecondary}`}>
-                Chọn một trong 6 trò chơi (hoặc nhấn phím 1–6) để tìm học sinh may mắn trả lời:
+                Chọn một trong 9 trò chơi (hoặc nhấn phím 1–9) để tìm học sinh may mắn trả lời:
               </p>
 
               {/* 6 Minigames Grid */}
@@ -1526,12 +1576,12 @@ export default function PresentationScreen({
                     whileHover={enableSpring ? { scale: 1.03, y: -3 } : undefined}
                     whileTap={enableSpring ? { scale: 0.97 } : undefined}
                     onClick={() => startMinigame(game.type)}
-                    className={`p-4 sm:p-5 rounded-3xl bg-gradient-to-br ${game.gradient} text-white font-extrabold text-left shadow-lg ${game.shadow} flex flex-col justify-between min-h-[124px] sm:min-h-[134px] cursor-pointer relative overflow-hidden ${
+                    className={`p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br ${game.gradient} text-white font-extrabold text-left shadow-lg ${game.shadow} flex flex-col justify-between min-h-[92px] sm:min-h-[100px] cursor-pointer relative overflow-hidden ${
                       game.isNew ? 'border-2 border-yellow-300/60' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <div className="text-3xl sm:text-4xl drop-shadow-sm">{game.icon}</div>
+                      <div className="text-2xl sm:text-3xl drop-shadow-sm">{game.icon}</div>
                       <div className="flex items-center gap-1.5">
                         {game.isNew && (
                           <span className="px-2 py-0.5 rounded-lg bg-amber-300 text-amber-950 text-[11px] font-black uppercase shadow-xs">
@@ -1544,7 +1594,7 @@ export default function PresentationScreen({
                       </div>
                     </div>
                     <div className="mt-2">
-                      <div className="text-lg sm:text-xl font-black leading-tight">{game.title}</div>
+                      <div className="text-base sm:text-lg font-black leading-tight">{game.title}</div>
                       <div className="text-xs sm:text-sm text-white/90 font-medium mt-0.5 leading-snug">
                         {game.desc}
                       </div>
@@ -1643,6 +1693,28 @@ export default function PresentationScreen({
               {activeGame === 'FLYING_AVATARS' && (
                 <FlyingAvatars
                   targetName={selectedResult.displayText}
+                  onComplete={handleMinigameEnd}
+                />
+              )}
+              {activeGame === 'CHRISTMAS_TREE' && (
+                <ChristmasTree
+                  candidates={candidateLabels}
+                  targetClass={selectedResult.className}
+                  targetDisplayText={selectedResult.displayText}
+                  onComplete={handleMinigameEnd}
+                />
+              )}
+              {activeGame === 'RUBIK' && (
+                <RubikCube
+                  candidates={candidateLabels}
+                  targetDisplayText={selectedResult.displayText}
+                  onComplete={handleMinigameEnd}
+                />
+              )}
+              {activeGame === 'LUCKY_MONEY' && (
+                <LuckyMoney
+                  candidates={candidateLabels}
+                  targetDisplayText={selectedResult.displayText}
                   onComplete={handleMinigameEnd}
                 />
               )}

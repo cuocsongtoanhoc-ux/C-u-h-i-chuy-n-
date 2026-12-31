@@ -8,6 +8,7 @@ interface QuestionEditorModalProps {
   isOpen: boolean;
   questionIndex: number | null; // null = adding new question
   initialQuestion?: Question;
+  defaultQuestionType?: QuestionType;
   onClose: () => void;
   onSave: (updated: Question, index: number | null) => void;
 }
@@ -16,6 +17,7 @@ export default function QuestionEditorModal({
   isOpen,
   questionIndex,
   initialQuestion,
+  defaultQuestionType = 'multiple_choice',
   onClose,
   onSave,
 }: QuestionEditorModalProps) {
@@ -72,7 +74,7 @@ export default function QuestionEditorModal({
           setMediaCaption('');
         }
       } else {
-        setQuestionType('multiple_choice');
+        setQuestionType(defaultQuestionType);
         setQuestionText('');
         setOptions(['', '', '', '']);
         setCorrectAnswer(0);
@@ -96,7 +98,7 @@ export default function QuestionEditorModal({
     } else if (dlg.open) {
       dlg.close();
     }
-  }, [isOpen, initialQuestion]);
+  }, [isOpen, initialQuestion, defaultQuestionType]);
 
   const handleTypeChange = (nextType: QuestionType) => {
     setQuestionType(nextType);

@@ -292,38 +292,38 @@ export interface FontScaleConfig {
 export const FONT_SCALES: Record<FontScaleId, FontScaleConfig> = {
   normal: {
     id: 'normal',
-    label: 'Chuẩn · Mặc định (100%)',
-    shortLabel: 'Chuẩn',
-    rootPx: 16,
+    label: 'Vừa (100%)',
+    shortLabel: 'Vừa',
+    rootPx: 16.5,
     percentLabel: '100%',
   },
   large: {
     id: 'large',
-    label: 'Lớn (108%)',
+    label: 'Lớn · Mặc định (110%)',
     shortLabel: 'Lớn',
-    rootPx: 17.3,
-    percentLabel: '108%',
+    rootPx: 18,
+    percentLabel: '110%',
   },
   xlarge: {
     id: 'xlarge',
-    label: 'Rất lớn (118%)',
+    label: 'Rất lớn (122%)',
     shortLabel: 'Rất lớn',
-    rootPx: 18.9,
-    percentLabel: '118%',
+    rootPx: 20,
+    percentLabel: '122%',
   },
   projector: {
     id: 'projector',
-    label: 'Siêu lớn · Máy chiếu (128%)',
+    label: 'Siêu lớn · Máy chiếu (135%)',
     shortLabel: 'Máy chiếu',
-    rootPx: 20.5,
-    percentLabel: '128%',
+    rootPx: 22,
+    percentLabel: '135%',
   },
 };
 
 export const FONT_SCALE_ORDER: FontScaleId[] = ['normal', 'large', 'xlarge', 'projector'];
 
 const STORAGE_STYLE_KEY = 'vts_app_style_v1';
-const STORAGE_FONT_KEY = 'vts_font_scale_v2';
+const STORAGE_FONT_KEY = 'vts_font_scale_v3';
 const STORAGE_MOTION_KEY = 'vts_motion_level_v1';
 
 interface ThemeContextValue {
@@ -360,7 +360,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const saved = localStorage.getItem(STORAGE_FONT_KEY) as FontScaleId | null;
       if (saved && FONT_SCALES[saved]) return saved;
     }
-    return 'normal';
+    return 'large';
   });
 
   const [motionLevel, setMotionLevelState] = useState<MotionLevel>(() => {

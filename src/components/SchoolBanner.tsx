@@ -123,7 +123,7 @@ export default function SchoolBanner({
             <div className="vts-rainbow-bar mt-2 w-40 max-w-full" aria-hidden="true" />
             {school.isDefaultVTS ? (
               <p className="text-sky-100 text-xs sm:text-sm font-semibold mt-1.5 leading-snug">
-                6 Minigame Chọn Học Sinh • Toán-Lý-Hóa Chuẩn SGK • Đố Vui Sân Khấu Sôi Động
+                9 Minigame Chọn Học Sinh • Toán-Lý-Hóa Chuẩn SGK • Đố Vui Sân Khấu Sôi Động
               </p>
             ) : (
               <p className="text-white/95 text-xs sm:text-sm font-semibold mt-1.5 leading-snug max-w-2xl">

@@ -8,16 +8,20 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    /* Crisp 100% default scale (16px) to prevent truncation on 1280px laptops & mobile */
-    font-size: var(--app-root-font-size, 16px);
+    /* Cỡ chữ gốc lớn và sắc nét hơn, điều chỉnh động qua tùy chọn cỡ chữ */
+    font-size: var(--app-root-font-size, 18px);
     transition: font-size 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
     overscroll-behavior-y: none;
     overflow-x: clip;
-    line-height: 1.5;
+    line-height: 1.55;
+  }
+
+  h1, h2, .vts-display-font {
+    font-family: 'Baloo 2', 'Be Vietnam Pro', system-ui, sans-serif;
   }
 
   /* GPU acceleration for interactive UI components & smooth transforms */
