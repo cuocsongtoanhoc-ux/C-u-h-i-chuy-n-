@@ -1,34 +1,49 @@
-import { getAudioContext, getSoundMuted } from './soundFx';
+import { getAudioContext, getSoundMuted, unlockAudioContext } from './soundFx';
 
 /**
  * Piano tổng hợp bằng Web Audio (không cần file âm thanh):
- * nhiều họa âm + búa gõ + hồi âm nhẹ để nghe ấm và trong như piano thật.
+ * nhiều họa âm + búa gõ + hồi âm nhẹ + bộ nén âm để nghe ấm, to và rõ cả trên loa điện thoại.
  */
-let reverbBus: { input: GainNode } | null = null;
+let audioBus: { ctx: AudioContext; main: GainNode; reverb: GainNode } | null = null;
 
-function getReverb(ctx: AudioContext): GainNode {
-  if (reverbBus) return reverbBus.input;
-  const input = ctx.createGain();
-  const out = ctx.createGain();
-  out.gain.value = 0.38;
+function getAudioBus(ctx: AudioContext): { main: GainNode; reverb: GainNode } {
+  if (audioBus && audioBus.ctx === ctx) {
+    return { main: audioBus.main, reverb: audioBus.reverb };
+  }
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.value = -14;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.15;
+
+  const main = ctx.createGain();
+  main.gain.value = 1.45;
+  main.connect(compressor);
+  compressor.connect(ctx.destination);
+
+  const reverb = ctx.createGain();
+  const revOut = ctx.createGain();
+  revOut.gain.value = 0.34;
   // Hồi âm đơn giản: 3 đường trễ phản hồi + lọc thấp
   [0.11, 0.17, 0.23].forEach((delayTime, i) => {
     const delay = ctx.createDelay(1);
     delay.delayTime.value = delayTime;
     const fb = ctx.createGain();
-    fb.gain.value = 0.42 - i * 0.05;
+    fb.gain.value = 0.4 - i * 0.05;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 3200;
-    input.connect(delay);
+    reverb.connect(delay);
     delay.connect(lp);
     lp.connect(fb);
     fb.connect(delay);
-    lp.connect(out);
+    lp.connect(revOut);
   });
-  out.connect(ctx.destination);
-  reverbBus = { input };
-  return input;
+  revOut.connect(compressor);
+
+  audioBus = { ctx, main, reverb };
+  return { main, reverb };
 }
 
 export function midiToFreq(midi: number): number {
@@ -40,22 +55,22 @@ export function playPianoNote(midi: number, when = 0, velocity = 0.8, sustain = 
   if (!ctx) return;
   const t0 = ctx.currentTime + when;
   const freq = midiToFreq(midi);
-  const reverb = getReverb(ctx);
+  const { main, reverb } = getAudioBus(ctx);
 
   const master = ctx.createGain();
-  const peak = 0.22 * velocity * (midi < 52 ? 1.15 : 1);
+  const peak = 0.34 * velocity * (midi < 52 ? 1.15 : 1);
   master.gain.setValueAtTime(0.0001, t0);
   master.gain.exponentialRampToValueAtTime(peak, t0 + 0.006);
-  master.gain.exponentialRampToValueAtTime(peak * 0.38, t0 + 0.28);
+  master.gain.exponentialRampToValueAtTime(peak * 0.42, t0 + 0.28);
   master.gain.exponentialRampToValueAtTime(0.0001, t0 + sustain);
 
   const tone = ctx.createBiquadFilter();
   tone.type = 'lowpass';
-  tone.frequency.setValueAtTime(Math.min(7000, freq * 9), t0);
-  tone.frequency.exponentialRampToValueAtTime(Math.max(900, freq * 2.2), t0 + sustain * 0.7);
+  tone.frequency.setValueAtTime(Math.min(7200, freq * 9), t0);
+  tone.frequency.exponentialRampToValueAtTime(Math.max(1000, freq * 2.4), t0 + sustain * 0.7);
 
   master.connect(tone);
-  tone.connect(ctx.destination);
+  tone.connect(main);
   tone.connect(reverb);
 
   // Họa âm: giảm dần biên độ, hơi lệch cao (inharmonic) như dây đàn thật
@@ -145,7 +160,7 @@ export function stopPianoWelcome() {
  */
 export function playPianoWelcome(onNote?: (midi: number) => void): number {
   if (getSoundMuted()) return 0;
-  const ctx = getAudioContext();
+  const ctx = unlockAudioContext();
   if (!ctx) return 0;
   stopPianoWelcome();
   const score = buildWelcomeScore();

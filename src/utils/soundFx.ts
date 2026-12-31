@@ -2,20 +2,105 @@
 
 let audioCtx: AudioContext | null = null;
 let isMuted = false;
+let silentWavUnlocked = false;
+let globalUnlockInstalled = false;
+
+// WAV im lặng 44 byte để đưa Safari iOS sang chế độ phát nhạc (playback), nghe được kể cả khi gạt nút im lặng
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function enableMobilePlaybackSession() {
+  if (typeof window === 'undefined') return;
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Trình duyệt không hỗ trợ audioSession
+  }
+
+  if (!silentWavUnlocked) {
+    try {
+      const a = new Audio(SILENT_WAV_DATA_URI);
+      a.setAttribute('playsinline', 'true');
+      a.volume = 0.01;
+      const p = a.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          silentWavUnlocked = true;
+        }).catch(() => {});
+      } else {
+        silentWavUnlocked = true;
+      }
+    } catch {
+      // Bỏ qua nếu bị chặn
+    }
+  }
+}
 
 export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioContextClass) {
       audioCtx = new AudioContextClass();
     }
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
+  if (audioCtx && audioCtx.state !== 'running') {
+    audioCtx.resume().catch(() => {});
   }
   return audioCtx;
 }
+
+/**
+ * Mở khóa đồng bộ AudioContext trên điện thoại (iOS Safari / Android Chrome).
+ * Phải gọi trực tiếp bên trong sự kiện click / touchend / keydown.
+ */
+export function unlockAudioContext(): AudioContext | null {
+  enableMobilePlaybackSession();
+  const ctx = getAudioContext();
+  if (!ctx) return null;
+  try {
+    if (ctx.state !== 'running') {
+      void ctx.resume();
+    }
+    // Phát 1 mẫu im lặng đồng bộ để WebKit trên iPhone mở phần cứng loa ngay lập tức
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // Bỏ qua lỗi nhỏ khi mở khóa
+  }
+  return ctx;
+}
+
+export function installGlobalAudioUnlock() {
+  if (typeof window === 'undefined' || globalUnlockInstalled) return;
+  globalUnlockInstalled = true;
+
+  const onGesture = () => {
+    if (!audioCtx || audioCtx.state !== 'running' || !silentWavUnlocked) {
+      unlockAudioContext();
+    }
+  };
+
+  window.addEventListener('touchend', onGesture, { capture: true, passive: true });
+  window.addEventListener('click', onGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && audioCtx && audioCtx.state !== 'running') {
+      audioCtx.resume().catch(() => {});
+    }
+  });
+}
+
+// Tự động cài bộ mở khóa âm thanh toàn cục cho di động
+installGlobalAudioUnlock();
 
 export function setSoundMuted(muted: boolean) {
   isMuted = muted;

@@ -5,7 +5,7 @@ import {
   playPianoWelcome,
   stopPianoWelcome,
 } from '../utils/pianoWelcome';
-import { getAudioContext, getSoundMuted, setSoundMuted } from '../utils/soundFx';
+import { getSoundMuted, setSoundMuted, unlockAudioContext } from '../utils/soundFx';
 
 interface FloatingNote {
   id: number;
@@ -19,8 +19,8 @@ const GLYPHS = ['♪', '♫', '♩', '♬'];
 const COLORS = ['#f472b6', '#fbbf24', '#34d399', '#60a5fa', '#a78bfa', '#fb7185', '#22d3ee'];
 
 /**
- * Nhạc piano chào mừng khi vào trang. Trình duyệt thường chặn tự phát âm thanh,
- * nên nếu bị chặn sẽ phát ngay ở lần chạm / nhấn phím đầu tiên.
+ * Nhạc piano chào mừng khi vào trang. Trên điện thoại (iOS Safari / Android Chrome),
+ * trình duyệt yêu cầu cử chỉ click hoặc touchend để mở khóa âm thanh.
  */
 export default function WelcomePiano() {
   const [notes, setNotes] = useState<FloatingNote[]>([]);
@@ -29,6 +29,7 @@ export default function WelcomePiano() {
   const [muted, setMuted] = useState(() => getSoundMuted());
   const idRef = useRef(0);
   const endTimer = useRef<number | null>(null);
+  const startedRef = useRef(false);
 
   const spawn = useCallback((midi: number) => {
     const id = ++idRef.current;
@@ -43,48 +44,65 @@ export default function WelcomePiano() {
     window.setTimeout(() => setNotes((prev) => prev.filter((n) => n.id !== id)), 3600);
   }, []);
 
-  const start = useCallback(async () => {
-    const ctx = getAudioContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
+  const start = useCallback(async (): Promise<boolean> => {
+    const ctx = unlockAudioContext();
+    if (!ctx) return false;
+    if (ctx.state !== 'running') {
       try {
         await ctx.resume();
       } catch {
         /* bị chặn */
       }
     }
-    if (ctx.state !== 'running') return;
+    if (ctx.state !== 'running') return false;
     setBlocked(false);
     const dur = playPianoWelcome(spawn);
     if (dur > 0) {
       setPlaying(true);
       if (endTimer.current) window.clearTimeout(endTimer.current);
       endTimer.current = window.setTimeout(() => setPlaying(false), dur * 1000);
+      return true;
     }
+    return false;
   }, [spawn]);
 
   useEffect(() => {
     if (localStorage.getItem('vts_welcome_piano') === 'off') return;
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      cleanup();
-      void start();
-    };
+    startedRef.current = false;
+
     const cleanup = () => {
-      window.removeEventListener('pointerdown', go);
-      window.removeEventListener('keydown', go);
-      window.removeEventListener('touchstart', go);
+      window.removeEventListener('click', go, true);
+      window.removeEventListener('touchend', go, true);
+      window.removeEventListener('keydown', go, true);
     };
+
+    const go = () => {
+      if (startedRef.current) return;
+      // Mở khóa đồng bộ ngay trong click/touchend (bắt buộc trên iOS Safari)
+      const ctx = unlockAudioContext();
+      if (ctx && ctx.state === 'running') {
+        startedRef.current = true;
+        cleanup();
+        void start();
+      } else {
+        void start().then((ok) => {
+          if (ok) {
+            startedRef.current = true;
+            cleanup();
+          }
+        });
+      }
+    };
+
     if (canAutoplayAudio()) {
-      started = true;
+      startedRef.current = true;
       void start();
     } else {
       setBlocked(true);
-      window.addEventListener('pointerdown', go, { once: true });
-      window.addEventListener('keydown', go, { once: true });
-      window.addEventListener('touchstart', go, { once: true });
+      // Dùng click & touchend (capture) vì iOS Safari không cho pointerdown/touchstart mở khóa AudioContext
+      window.addEventListener('click', go, { capture: true, passive: true });
+      window.addEventListener('touchend', go, { capture: true, passive: true });
+      window.addEventListener('keydown', go, { capture: true, passive: true });
     }
     return () => {
       cleanup();
@@ -100,7 +118,19 @@ export default function WelcomePiano() {
     if (next) {
       stopPianoWelcome();
       setPlaying(false);
+    } else {
+      unlockAudioContext();
     }
+  };
+
+  const handleManualPlay = () => {
+    if (muted) {
+      setSoundMuted(false);
+      setMuted(false);
+    }
+    startedRef.current = true;
+    unlockAudioContext();
+    void start();
   };
 
   return (
@@ -123,24 +153,19 @@ export default function WelcomePiano() {
       </div>
 
       {blocked && !muted && (
-        <div
-          className="vts-rise fixed bottom-20 right-4 z-30 max-w-[250px] rounded-2xl border border-pink-300/60 bg-white/95 px-3.5 py-2 text-xs font-bold text-pink-600 shadow-xl"
-          role="status"
+        <button
+          type="button"
+          onClick={handleManualPlay}
+          className="vts-rise fixed bottom-20 right-4 z-30 max-w-[270px] rounded-2xl border-2 border-pink-400/80 bg-white/95 px-4 py-2.5 text-left text-xs font-extrabold text-pink-600 shadow-xl cursor-pointer active:scale-95"
         >
-          🎹 Chạm vào bất kỳ đâu để nghe nhạc piano chào mừng
-        </div>
+          🎹 Chạm vào đây để bật nhạc piano chào mừng
+        </button>
       )}
 
       <div className="fixed bottom-4 right-4 z-30 flex items-center gap-2">
         <button
           type="button"
-          onClick={() => {
-            if (muted) {
-              setSoundMuted(false);
-              setMuted(false);
-            }
-            void start();
-          }}
+          onClick={handleManualPlay}
           aria-label="Nghe lại nhạc piano chào mừng"
           title="Nghe lại nhạc piano"
           className={`flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 via-pink-500 to-amber-400 text-white shadow-lg shadow-pink-500/40 transition hover:scale-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${playing ? 'vts-pulse-ring' : ''}`}

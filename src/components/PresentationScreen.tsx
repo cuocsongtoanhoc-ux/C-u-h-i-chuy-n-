@@ -64,6 +64,7 @@ import {
   playDramaticLockingLoop,
   playWrongAnswerSound,
   playWinnerFanfare,
+  unlockAudioContext,
   playHintSparkle,
   playShortAnswerReveal,
   playTick,
@@ -321,6 +322,7 @@ export default function PresentationScreen({
 
   const startMinigame = useCallback(
     (gameType: MinigameType) => {
+      unlockAudioContext();
       pickRandomPlayer();
       setActiveGame(gameType);
       setScreenState('MINIGAME');

@@ -1,5 +1,5 @@
 import { playPianoNote } from './pianoWelcome';
-import { getAudioContext, getSoundMuted } from './soundFx';
+import { getSoundMuted, unlockAudioContext } from './soundFx';
 
 interface ScoreNote {
   t: number; // giây
@@ -11,7 +11,7 @@ interface ScoreNote {
 /** Phát 1 bản nhạc nền piano theo danh sách nốt, trả về hàm dừng ngay lập tức. */
 function schedulePianoTrack(notes: ScoreNote[]): () => void {
   if (getSoundMuted()) return () => {};
-  const ctx = getAudioContext();
+  const ctx = unlockAudioContext();
   if (!ctx) return () => {};
   if (ctx.state === 'suspended') {
     void ctx.resume();
