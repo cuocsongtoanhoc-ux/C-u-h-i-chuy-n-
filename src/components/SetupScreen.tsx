@@ -25,7 +25,6 @@ import {
   FolderOpen,
   Save,
   Layers,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
   Wand2,
@@ -34,17 +33,22 @@ import {
   CheckCircle,
   FileEdit,
   Cloud,
-  CloudUpload,
-  CloudDownload,
   LogOut,
-  LogIn,
-  FlaskConical
+  FlaskConical,
+  Pencil,
+  ArrowUp,
+  ArrowDown,
+  Copy,
+  DownloadCloud,
+  Image as ImageIcon,
+  Music
 } from 'lucide-react';
 import SchoolBanner from './SchoolBanner';
 import AppearanceToolbar from './AppearanceToolbar';
 import SavedSessionsModal from './SavedSessionsModal';
 import SaveSessionDialog from './SaveSessionDialog';
 import AIQuestionNormalizer from './AIQuestionNormalizer';
+import QuestionEditorModal from './QuestionEditorModal';
 import RichMathText from './RichMathText';
 import MathVisualRenderer from './MathVisualRenderer';
 import { 
@@ -53,11 +57,20 @@ import {
   pushSessionsToCloud,
   pullSessionsFromCloud
 } from '../utils/sessionStorage';
+import { isCloudWriteUnlocked } from '../utils/adminGuard';
 import { parseFlexibleQuestions, formatQuestionsToManualText } from '../utils/questionParser';
 import { STEM_TEXTBOOK_SAMPLE_QUESTIONS } from '../utils/stemSamples';
-import { VoiceGenderPreference, speakQuestion, stopSpeaking, prefetchSpeech, buildMCQuestionScript } from '../utils/speechHelper';
-import { playWinnerFanfare, playTick, playCorrectAnswerSound } from '../utils/soundFx';
-import { auth, signOutUser, subscribeToUserSessions, ensureAuthUser } from '../lib/firebase';
+import { THEMATIC_TEMPLATE_PACKS, VTS_UPDATED_SAMPLE_QUESTIONS } from '../utils/thematicTemplates';
+import {
+  VoiceGenderPreference,
+  speakQuestion,
+  stopSpeaking,
+  prefetchSpeech,
+  prefetchSessionSpeech,
+  buildMCQuestionScript,
+} from '../utils/speechHelper';
+import { playWinnerFanfare } from '../utils/soundFx';
+import { auth, signOutUser, subscribeToUserSessions } from '../lib/firebase';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { useSchool } from '../context/SchoolContext';
 import { useAppTheme } from '../context/ThemeContext';
@@ -79,7 +92,8 @@ interface SetupScreenProps {
     classConfig: ClassSelectionConfig,
     customStudents: StudentItem[],
     classesList: ClassData[],
-    voicePref: VoiceGenderPreference
+    voicePref: VoiceGenderPreference,
+    meta?: { sessionTitle?: string; avoidRepeatPlayers?: boolean }
   ) => void;
 }
 
@@ -144,7 +158,7 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
       setCurrentUser(u);
       if (u) {
         try {
-          const res = await pullSessionsFromCloud(undefined, activeSchoolId);
+          const res = await pullSessionsFromCloud(undefined, activeSchoolId, false);
           if (res.success && res.sessions.length > 0) {
             setSavedSessions(res.sessions);
             setActiveSession((curr) => curr || res.sessions[0]);
@@ -201,23 +215,24 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     return true;
   });
 
-  // Real-time synchronization strictly isolated per schoolId
+  // Real-time synchronization strictly isolated per schoolId (read-only on startup)
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Initial pull on startup to sync ONLY this school's sessions from Cloud Firestore
     const performInitialSync = async () => {
       try {
-        await ensureAuthUser();
-        const res = await pullSessionsFromCloud(undefined, activeSchoolId);
+        const res = await pullSessionsFromCloud(undefined, activeSchoolId, false);
         if (isMounted && res.success && res.sessions.length > 0) {
           setSavedSessions(res.sessions);
           setActiveSession((current) => {
             if (!current) {
               const first = res.sessions[0];
               if (first.questions?.length > 0) {
-                setQuestions(first.questions);
-                setManualText(formatQuestionsToManualText(first.questions));
+                setQuestions((existingQs) => {
+                  if (existingQs.length > 0) return existingQs;
+                  setManualText(formatQuestionsToManualText(first.questions));
+                  return first.questions;
+                });
               }
               return first;
             }
@@ -230,7 +245,6 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     };
     performInitialSync();
 
-    // 2. Real-time subscription scoped strictly to activeSchoolId
     let unsubSnapshot: (() => void) | null = null;
     try {
       unsubSnapshot = subscribeToUserSessions(
@@ -242,8 +256,11 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
             if (!current) {
               const first = cloudSessions[0];
               if (first.questions?.length > 0) {
-                setQuestions(first.questions);
-                setManualText(formatQuestionsToManualText(first.questions));
+                setQuestions((existingQs) => {
+                  if (existingQs.length > 0) return existingQs;
+                  setManualText(formatQuestionsToManualText(first.questions));
+                  return first.questions;
+                });
               }
               return first;
             }
@@ -284,13 +301,94 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     return [];
   });
 
+  // Direct Visual Question Editor & Thematic Templates State
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editingQuestionIdx, setEditingQuestionIdx] = useState<number | null>(null);
+  const [showTemplatesBar, setShowTemplatesBar] = useState(false);
+
+  // Pre-cache all MC audio for offline stage reliability
+  const [isPrefetchingAll, setIsPrefetchingAll] = useState(false);
+  const [prefetchProgress, setPrefetchProgress] = useState<{ done: number; total: number } | null>(null);
+
+  // No-repeat player toggle & draft topic title for thematic template packs
+  const [avoidRepeatPlayers, setAvoidRepeatPlayers] = useState(true);
+  const [draftTopicTitle, setDraftTopicTitle] = useState<string>('');
+
+  const handleSaveEditedQuestion = (updated: Question, index: number | null) => {
+    setQuestions((prev) => {
+      const next = [...prev];
+      if (index === null) {
+        next.push(updated);
+      } else {
+        next[index] = updated;
+      }
+      setManualText(formatQuestionsToManualText(next));
+      return next;
+    });
+    setSessionToast(
+      index === null
+        ? 'Đã thêm câu hỏi mới vào bộ câu hỏi!'
+        : `Đã lưu chỉnh sửa cho Câu ${index + 1}!`
+    );
+    setTimeout(() => setSessionToast(null), 3000);
+  };
+
+  const handleMoveQuestion = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= questions.length) return;
+    const next = [...questions];
+    [next[index], next[target]] = [next[target], next[index]];
+    setQuestions(next);
+    setManualText(formatQuestionsToManualText(next));
+  };
+
+  const handleDuplicateQuestion = (index: number) => {
+    const target = questions[index];
+    if (!target) return;
+    const copy: Question = JSON.parse(JSON.stringify(target));
+    const next = [...questions.slice(0, index + 1), copy, ...questions.slice(index + 1)];
+    setQuestions(next);
+    setManualText(formatQuestionsToManualText(next));
+    setSessionToast(`Đã nhân bản Câu ${index + 1}!`);
+    setTimeout(() => setSessionToast(null), 2500);
+  };
+
+  const handleLoadThematicPack = (packId: string) => {
+    const pack = THEMATIC_TEMPLATE_PACKS.find((p) => p.id === packId);
+    if (!pack) return;
+    setQuestions(pack.questions);
+    setManualText(formatQuestionsToManualText(pack.questions));
+    setDraftTopicTitle(pack.title);
+    setShowTemplatesBar(false);
+    setSessionToast(`Đã nạp bộ mẫu "${pack.title}" (${pack.questions.length} câu hỏi)!`);
+    setTimeout(() => setSessionToast(null), 4000);
+  };
+
+  const handlePrefetchAllVoice = async () => {
+    if (questions.length === 0 || isPrefetchingAll) return;
+    setIsPrefetchingAll(true);
+    setPrefetchProgress({ done: 0, total: questions.length });
+    try {
+      const res = await prefetchSessionSpeech(questions, voicePref, (done, total) => {
+        setPrefetchProgress({ done, total });
+      });
+      setSessionToast(
+        res.cached > 0
+          ? `Đã tải sẵn giọng đọc MC cho ${res.cached}/${res.total} câu hỏi (chạy mượt 0ms cả khi mất mạng)!`
+          : 'Không thể tải sẵn giọng đọc từ máy chủ — ứng dụng sẽ tự dùng giọng đọc trình duyệt khi trình chiếu.'
+      );
+      setTimeout(() => setSessionToast(null), 4500);
+    } finally {
+      setIsPrefetchingAll(false);
+    }
+  };
+
   // Handle questions produced by AI Question Normalizer
   const handleApplyNormalizedQuestions = (formattedText: string, questionsList: Question[]) => {
     setManualText(formattedText);
     setQuestions(questionsList);
     setSessionToast(`Đã chuẩn hóa và nạp thành công ${questionsList.length} câu hỏi vào hệ thống!`);
     setTimeout(() => setSessionToast(null), 4000);
-    // Prefetch only the opening question audio for 0ms simultaneous playback without exhausting API quotas
     if (questionsList.length > 0) {
       const script = buildMCQuestionScript(0, questionsList[0].question, questionsList[0].options);
       prefetchSpeech(script, { genderPreference: voicePref, questionIndex: 0 });
@@ -404,6 +502,7 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
   // Load a saved thematic session
   const loadSession = (session: SavedSession) => {
     setActiveSession(session);
+    setDraftTopicTitle('');
     setQuestions(session.questions);
     setManualText(formatQuestionsToManualText(session.questions));
     setSelectionMode(session.selectionMode || 'class_stt');
@@ -467,11 +566,25 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     const updated = saveOrUpdateSession(newSess, activeSchoolId);
     setSavedSessions(updated);
     setActiveSession(newSess);
-    setSessionToast(`Đã lưu thành công chuyên đề: "${title}" (Đang đồng bộ kho riêng của trường...)`);
-    pushSessionsToCloud(updated, undefined, activeSchoolId).then(() => {
-      setSessionToast(`Đã lưu & đồng bộ chuyên đề "${title}" lên kho đám mây riêng của ${school.fullName}!`);
-    }).catch(() => {});
-    setTimeout(() => setSessionToast(null), 3500);
+
+    const canWriteCloud = isCloudWriteUnlocked(
+      activeSchoolId,
+      Boolean(currentUser && !currentUser.isAnonymous)
+    );
+
+    if (canWriteCloud) {
+      setSessionToast(`Đã lưu chuyên đề "${title}" (Đang đồng bộ lên kho đám mây riêng...)`);
+      pushSessionsToCloud(updated, undefined, activeSchoolId)
+        .then(() => {
+          setSessionToast(`Đã lưu & đồng bộ chuyên đề "${title}" lên kho đám mây riêng của ${school.fullName}!`);
+        })
+        .catch(() => {});
+    } else {
+      setSessionToast(
+        `Đã lưu "${title}" trên máy này! Để đẩy lên đám mây chung, hãy mở khóa Chế độ Giáo viên trong "Kho Chuyên Đề".`
+      );
+    }
+    setTimeout(() => setSessionToast(null), 4500);
   };
 
   // Update existing active session
@@ -500,31 +613,53 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     const updated = saveOrUpdateSession(updatedSession, activeSchoolId);
     setSavedSessions(updated);
     setActiveSession(updatedSession);
-    setSessionToast(`Đã cập nhật chuyên đề: "${activeSession.title}" (Đang đồng bộ kho riêng...)`);
-    pushSessionsToCloud(updated, undefined, activeSchoolId).then(() => {
-      setSessionToast(`Đã lưu thay đổi & đồng bộ chuyên đề "${activeSession.title}" lên đám mây!`);
-    }).catch(() => {});
-    setTimeout(() => setSessionToast(null), 3500);
+
+    const canWriteCloud = isCloudWriteUnlocked(
+      activeSchoolId,
+      Boolean(currentUser && !currentUser.isAnonymous)
+    );
+
+    if (canWriteCloud) {
+      setSessionToast(`Đã cập nhật chuyên đề "${activeSession.title}" (Đang đồng bộ kho riêng...)`);
+      pushSessionsToCloud(updated, undefined, activeSchoolId)
+        .then(() => {
+          setSessionToast(`Đã lưu thay đổi & đồng bộ chuyên đề "${activeSession.title}" lên đám mây!`);
+        })
+        .catch(() => {});
+    } else {
+      setSessionToast(
+        `Đã lưu thay đổi "${activeSession.title}" trên máy này (dữ liệu gốc trên đám mây đang được bảo vệ).`
+      );
+    }
+    setTimeout(() => setSessionToast(null), 4500);
   };
 
-  // Quick manual trigger for cloud sync: Bi-directional synchronization strictly for this school
+  // Quick manual trigger for cloud sync (read-only if Teacher Mode is locked; bi-directional if unlocked)
   const handleQuickCloudSync = async () => {
     setIsCloudSyncing(true);
-    setSessionToast(`Đang đồng bộ kho dữ liệu riêng của ${school.fullName}...`);
+    const canWriteCloud = isCloudWriteUnlocked(
+      activeSchoolId,
+      Boolean(currentUser && !currentUser.isAnonymous)
+    );
+    setSessionToast(
+      canWriteCloud
+        ? `Đang đồng bộ 2 chiều kho dữ liệu riêng của ${school.fullName}...`
+        : `Đang tải chuyên đề mới nhất từ đám mây của ${school.fullName}...`
+    );
     try {
       const currentList = getSavedSessions(activeSchoolId);
-      if (currentList.length > 0) {
+      if (canWriteCloud && currentList.length > 0) {
         await pushSessionsToCloud(currentList, undefined, activeSchoolId).catch(() => {});
       }
 
-      const res = await pullSessionsFromCloud(undefined, activeSchoolId);
+      const res = await pullSessionsFromCloud(undefined, activeSchoolId, canWriteCloud);
       if (res.success && res.sessions.length > 0) {
         setSavedSessions(res.sessions);
         setSessionToast(res.message);
         if (!activeSession) {
           loadSession(res.sessions[0]);
         }
-      } else if (currentList.length > 0) {
+      } else if (canWriteCloud && currentList.length > 0) {
         const pushRes = await pushSessionsToCloud(currentList, undefined, activeSchoolId);
         setSessionToast(pushRes.message);
       } else {
@@ -550,9 +685,9 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
       alert(
         'Không thể nhận diện câu hỏi từ văn bản vừa dán. Thầy cô vui lòng kiểm tra:\n' +
         '• Mỗi câu có số thứ tự (Câu 1: hoặc 1.)\n' +
-        '• Có các phương án A, B, C, D\n' +
+        '• Có các phương án A, B, C, D (hoặc A. Đúng / B. Sai)\n' +
         '• Có dòng "Đáp án: [A/B/C/D]"\n\n' +
-        'Hoặc bấm tab "⚡ AI Chuẩn Hóa (.doc, PDF, Ảnh)" để AI tự động cấu trúc lại đề!'
+        'Hoặc bấm tab "⚡ AI Chuẩn Hóa" để AI tự động cấu trúc lại đề!'
       );
       return;
     }
@@ -562,37 +697,21 @@ export default function SetupScreen({ onStart }: SetupScreenProps) {
     setSessionToast(`✅ Đã phân tích & nạp thành công ${parsed.length} câu hỏi vào hệ thống!`);
     setTimeout(() => setSessionToast(null), 4000);
 
-    // Prefetch only the opening question to conserve quota
     if (parsed.length > 0) {
       const script = buildMCQuestionScript(0, parsed[0].question, parsed[0].options);
       prefetchSpeech(script, { genderPreference: voicePref, questionIndex: 0 });
     }
   };
 
-  // Load 2 sample test questions
+  // Load 2 updated sample questions (accurate 2025 administrative boundaries)
   const handleLoadSampleQuestions = () => {
-    const sample = `Câu 1: Nữ anh hùng lực lượng vũ trang nhân dân Võ Thị Sáu sinh năm bao nhiêu?
-A. 1930
-B. 1933
-C. 1935
-D. 1940
-Đáp án: B
-
-Câu 2: Đất Đỏ - quê hương của nữ anh hùng Võ Thị Sáu thuộc tỉnh nào ngày nay?
-A. Đồng Nai
-B. Bình Dương
-C. Bà Rịa - Vũng Tàu
-D. Tây Ninh
-Đáp án: C`;
-
-    setManualText(sample);
-    const { questions: parsed } = parseFlexibleQuestions(sample);
-    setQuestions(parsed);
-    setSessionToast('Đã nạp mẫu 2 câu trắc nghiệm chuẩn!');
-    setTimeout(() => setSessionToast(null), 3000);
+    setQuestions(VTS_UPDATED_SAMPLE_QUESTIONS);
+    setManualText(formatQuestionsToManualText(VTS_UPDATED_SAMPLE_QUESTIONS));
+    setSessionToast('Đã nạp mẫu 2 câu trắc nghiệm truyền thống (đã cập nhật địa giới hành chính 2025)!');
+    setTimeout(() => setSessionToast(null), 3500);
   };
 
-  // Load 10 textbook-standard STEM questions (Math, Physics, Chemistry + all 9 diagram types)
+  // Load textbook-standard STEM questions (Math, Physics, Chemistry + all 9 diagram types)
   const handleLoadStemSamples = () => {
     setQuestions(STEM_TEXTBOOK_SAMPLE_QUESTIONS);
     setManualText(formatQuestionsToManualText(STEM_TEXTBOOK_SAMPLE_QUESTIONS));
@@ -607,28 +726,58 @@ D. Tây Ninh
     }
   };
 
+  const fileToBase64 = (targetFile: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        resolve(res.split(',')[1] || '');
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(targetFile);
+    });
+
+  // Send JSON payload compatible with both Vercel Serverless (api/generate-questions.ts) and Express server.ts
   const handleGenerateQuestions = async () => {
     setIsGenerating(true);
     try {
-      const formData = new FormData();
-      if (prompt) formData.append('prompt', prompt);
-      if (file) formData.append('file', file);
+      const payload: Record<string, string> = {};
+      if (prompt.trim()) payload.prompt = prompt.trim();
+      if (file) {
+        payload.fileBase64 = await fileToBase64(file);
+        payload.fileName = file.name;
+        payload.fileMimeType = file.type || 'application/octet-stream';
+      }
 
       const res = await fetch('/api/generate-questions', {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
 
-      if (!res.ok) throw new Error('Failed to generate');
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const errMsg =
+          data?.error ||
+          `Máy chủ trả về lỗi HTTP ${res.status}. Thầy cô có thể dùng tab Dán & Sửa Câu Hỏi hoặc Bộ Chuyên Đề Mẫu.`;
+        throw new Error(errMsg);
+      }
+
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error('AI chưa tạo được câu hỏi hợp lệ. Vui lòng mô tả chủ đề cụ thể hơn.');
+      }
+
       setQuestions(data);
       setManualText(formatQuestionsToManualText(data));
       setQTab('manual');
       setSessionToast(`AI đã tạo thành công ${data.length} câu hỏi chuẩn SGK!`);
       setTimeout(() => setSessionToast(null), 4000);
-    } catch (e) {
-      setSessionToast('Có lỗi khi tạo câu hỏi qua AI. Thầy cô có thể dùng tab Dán Câu Hỏi Chuẩn bên cạnh.');
-      setTimeout(() => setSessionToast(null), 4000);
+    } catch (e: any) {
+      setSessionToast(
+        e?.message ||
+          'Có lỗi khi tạo câu hỏi qua AI. Thầy cô có thể dùng tab Dán & Sửa Câu Hỏi bên cạnh.'
+      );
+      setTimeout(() => setSessionToast(null), 5500);
       console.error(e);
     } finally {
       setIsGenerating(false);
@@ -646,7 +795,6 @@ D. Tây Ninh
     const result: StudentItem[] = [];
 
     lines.forEach((line, idx) => {
-      // Formats: "Nguyễn Văn A - 10A1" or "10A1: Nguyễn Văn A"
       if (line.includes('-')) {
         const parts = line.split('-');
         result.push({
@@ -699,10 +847,10 @@ D. Tây Ninh
   };
 
   const handleStart = () => {
-    // 1. Ensure latest questions are captured from manualText or state
+    // 1. Preserve directly edited questions (including media/true_false) or parse manualText if needed
     let currentQuestions = [...questions];
 
-    if (manualText.trim()) {
+    if (currentQuestions.length === 0 && manualText.trim()) {
       const { questions: freshlyParsed } = parseFlexibleQuestions(manualText);
       if (freshlyParsed.length > 0) {
         currentQuestions = freshlyParsed;
@@ -711,7 +859,7 @@ D. Tây Ninh
     }
 
     if (currentQuestions.length === 0) {
-      alert('Chưa có câu hỏi nào trong hệ thống! Thầy cô vui lòng dán nội dung câu hỏi hoặc chuẩn hóa bằng AI trước khi bắt đầu.');
+      alert('Chưa có câu hỏi nào trong hệ thống! Thầy cô vui lòng dán nội dung câu hỏi, thêm câu trực tiếp hoặc nạp bộ mẫu trước khi bắt đầu.');
       setIsQuestionsExpanded(true);
       setQTab('manual');
       return;
@@ -735,7 +883,6 @@ D. Tây Ninh
 
     const customStudents = parseNamedStudents();
 
-    // Trigger Fullscreen on direct user click for best projector experience
     if (startInFullScreen && !document.fullscreenElement) {
       try {
         document.documentElement.requestFullscreen().catch(() => {});
@@ -748,7 +895,11 @@ D. Tây Ninh
       buildClassSelectionConfig(gradeConfigs, maxSTT, classNaming, school.schoolLevel),
       customStudents,
       classesList,
-      voicePref
+      voicePref,
+      {
+        sessionTitle: draftTopicTitle || activeSession?.title || '',
+        avoidRepeatPlayers,
+      }
     );
   };
 
@@ -782,27 +933,31 @@ D. Tây Ninh
       <AppearanceToolbar variant="bar" />
 
       {/* Thematic Assembly Session Selector & Management Bar */}
-      <div className={`my-5 rounded-3xl p-4 sm:p-5 transition-all flex flex-col gap-3.5 ${appTheme.cardSurface}`}>
-        {/* Top Info & Action Row */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-red-600 via-rose-600 to-amber-600 text-white flex items-center justify-center font-black shadow-sm shrink-0">
-              <BookOpen size={24} className="text-amber-200" />
+      <div className={`my-4 rounded-3xl p-4 sm:p-5 transition-all flex flex-col gap-3 ${appTheme.cardSurface}`}>
+        {/* Top Info Row (Full width so long titles never crush to "Th...") */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-600 via-rose-600 to-amber-600 text-white flex items-center justify-center font-black shadow-sm shrink-0">
+              <BookOpen size={22} className="text-amber-200" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <span className={`text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg border ${
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-lg border whitespace-nowrap ${
                   appTheme.isDark
                     ? 'bg-amber-400/15 text-amber-300 border-amber-400/35'
                     : 'bg-rose-50 text-red-700 border-rose-200'
                 }`}>
                   {school.isDefaultVTS ? 'Chuyên Đề Của Thầy Cô' : `Kho Riêng · ${school.shortCode}`}
                 </span>
-                <span className={`text-sm font-bold flex items-center gap-1 ${appTheme.textSecondary}`}>
-                  · <span className={`font-black ${appTheme.isDark ? 'text-amber-300' : 'text-red-600'}`}>{questions.length}</span> câu hỏi đã nạp
+                <span className={`text-xs sm:text-sm font-bold inline-flex items-center gap-1 whitespace-nowrap ${appTheme.textSecondary}`}>
+                  <span aria-hidden="true">·</span>
+                  <span className={`font-black tabular-nums ${appTheme.isDark ? 'text-amber-300' : 'text-red-600'}`}>
+                    {questions.length}
+                  </span>
+                  <span>câu hỏi đã nạp</span>
                 </span>
               </div>
-              <h3 className={`text-lg sm:text-xl font-black truncate mt-0.5 ${appTheme.textPrimary}`}>
+              <h3 className={`text-base sm:text-lg font-black leading-snug mt-0.5 break-words ${appTheme.textPrimary}`}>
                 {activeSession ? activeSession.title : 'Chuyên Đề Mới (Đang soạn thảo)'}
               </h3>
             </div>
@@ -811,62 +966,67 @@ D. Tây Ninh
           {/* Action buttons */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
+              type="button"
               onClick={handleCreateNewSession}
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 shadow-2xs border cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 active:scale-95 shadow-2xs border cursor-pointer whitespace-nowrap ${
                 appTheme.isDark
                   ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/35'
                   : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
               }`}
               title="Tạo mới một chuyên đề và đặt tên theo ý muốn"
             >
-              <PlusCircle size={16} /> <span>+ Tạo Chuyên Đề Mới</span>
+              <PlusCircle size={15} /> <span>Tạo Mới</span>
             </button>
 
             {activeSession && (
               <button
+                type="button"
                 onClick={handleUpdateCurrentSession}
-                className={`px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 border shadow-2xs cursor-pointer ${
+                className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 active:scale-95 border shadow-2xs cursor-pointer whitespace-nowrap ${
                   appTheme.isDark
                     ? 'bg-white/10 hover:bg-white/20 text-slate-100 border-white/20'
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
                 }`}
                 title="Lưu các câu hỏi vừa sửa vào chuyên đề này"
               >
-                <Save size={16} className="text-emerald-500" /> <span>Lưu Thay Đổi</span>
+                <Save size={15} className="text-emerald-500" /> <span>Lưu Thay Đổi</span>
               </button>
             )}
 
             <button
+              type="button"
               onClick={() => setIsSaveNewModalOpen(true)}
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 active:scale-95 border shadow-2xs cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 active:scale-95 border shadow-2xs cursor-pointer whitespace-nowrap ${
                 appTheme.isDark
                   ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-400/35'
                   : 'bg-rose-50 hover:bg-rose-100 text-red-700 border-red-200'
               }`}
               title="Lưu bộ câu hỏi hiện tại thành một chuyên đề mới"
             >
-              <BookmarkPlus size={16} /> <span>Lưu Chuyên Đề</span>
+              <BookmarkPlus size={15} /> <span>Lưu Chuyên Đề</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setIsSessionModalOpen(true)}
-              className="px-4 py-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white rounded-xl text-sm font-black transition flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
-              title="Mở danh sách các chuyên đề thầy cô đã lưu"
+              className="px-3.5 py-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white rounded-xl text-xs sm:text-sm font-black transition flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
+              title="Mở danh sách các chuyên đề đã lưu và quản lý đám mây"
             >
-              <FolderOpen size={16} className="text-amber-300" /> <span>Kho Chuyên Đề ({savedSessions.length})</span>
+              <FolderOpen size={15} className="text-amber-300" /> <span>Kho Chuyên Đề ({savedSessions.length})</span>
             </button>
 
             <button
+              type="button"
               onClick={handleQuickCloudSync}
               disabled={isCloudSyncing}
-              className="px-4 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white rounded-xl text-sm font-bold transition flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
-              title="Đồng bộ tự động các chuyên đề & câu hỏi qua Đám Mây máy chủ (không cần đăng nhập)"
+              className="px-3.5 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              title="Đồng bộ chuyên đề từ Đám Mây của trường"
             >
-              <Cloud size={16} className={isCloudSyncing ? "animate-spin text-sky-200" : "text-sky-200"} />
-              <span>{isCloudSyncing ? "Đang Đồng Bộ..." : "Đồng Bộ Đám Mây"}</span>
+              <Cloud size={15} className={isCloudSyncing ? 'animate-spin text-sky-200' : 'text-sky-200'} />
+              <span>{isCloudSyncing ? 'Đang Đồng Bộ...' : 'Đồng Bộ Đám Mây'}</span>
             </button>
 
-            {currentUser ? (
+            {currentUser && !currentUser.isAnonymous ? (
               <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs border ${
                 appTheme.isDark
                   ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
@@ -876,6 +1036,7 @@ D. Tây Ninh
                   {currentUser.email}
                 </span>
                 <button
+                  type="button"
                   onClick={handleGoogleLogout}
                   className="p-1 hover:bg-emerald-500/20 rounded transition cursor-pointer"
                   title="Đăng xuất tài khoản này"
@@ -893,8 +1054,8 @@ D. Tây Ninh
             <Layers size={14} /> Nhanh:
           </span>
           {savedSessions.length === 0 ? (
-            <span className={`text-sm italic ${appTheme.textSecondary}`}>
-              Chưa có chuyên đề lưu trữ • Thầy cô tự nạp câu hỏi và bấm &quot;Lưu Chuyên Đề&quot; để lưu trữ lại cho các buổi sau.
+            <span className={`text-xs sm:text-sm italic ${appTheme.textSecondary}`}>
+              Chưa có chuyên đề lưu trữ • Thầy cô nạp bộ mẫu hoặc dán câu hỏi rồi bấm &quot;Lưu Chuyên Đề&quot;.
             </span>
           ) : (
             savedSessions.slice(0, 5).map((sess, idx) => {
@@ -902,8 +1063,9 @@ D. Tây Ninh
               return (
                 <button
                   key={sess.id}
+                  type="button"
                   onClick={() => loadSession(sess)}
-                  className={`px-3 py-1.5 rounded-xl text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
                     isSelected
                       ? 'bg-rose-600 text-white shadow-xs ring-1 ring-red-400'
                       : appTheme.isDark
@@ -922,8 +1084,12 @@ D. Tây Ninh
 
       {/* Session Toast Notification */}
       {sessionToast && (
-        <div className="mb-5 p-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl font-bold text-sm sm:text-base shadow-lg flex items-center gap-2.5">
-          <CheckCircle2 size={20} className="text-amber-300 shrink-0" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-4 p-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl font-bold text-sm shadow-lg flex items-center gap-2.5"
+        >
+          <CheckCircle2 size={19} className="text-amber-300 shrink-0" />
           <span>{sessionToast}</span>
         </div>
       )}
@@ -1005,41 +1171,44 @@ D. Tây Ninh
           {isQuestionsExpanded && (
             <div className="flex flex-col flex-1">
               {/* Question Feature Navigation Tabs */}
-              <div className={`px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${appTheme.borderSubtle}`}>
+              <div className={`px-4 sm:px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2.5 ${appTheme.borderSubtle}`}>
                 <div className={`flex p-1 rounded-2xl flex-wrap gap-1 ${appTheme.tabTrack}`}>
                   <button
+                    type="button"
                     onClick={() => setQTab('normalize')}
-                    className={`px-4 py-2 rounded-xl text-sm font-black transition flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                       qTab === 'normalize'
                         ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
                         : appTheme.tabInactive
                     }`}
                   >
-                    <Sparkles size={15} className={qTab === 'normalize' ? 'text-amber-300' : 'text-purple-500'} />
-                    <span>AI Chuẩn Hóa (.doc, PDF, Ảnh)</span>
+                    <Sparkles size={14} className={qTab === 'normalize' ? 'text-amber-300' : 'text-purple-500'} />
+                    <span>AI Chuẩn Hóa</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setQTab('manual')}
-                    className={`px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                       qTab === 'manual'
                         ? appTheme.tabActive
                         : appTheme.tabInactive
                     }`}
                   >
-                    <Type size={15} />
-                    <span>Dán Câu Hỏi Chuẩn</span>
+                    <Type size={14} />
+                    <span>Dán &amp; Sửa Câu Hỏi</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setQTab('ai')}
-                    className={`px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                       qTab === 'ai'
                         ? appTheme.tabActive
                         : appTheme.tabInactive
                     }`}
                   >
-                    <Wand2 size={15} />
+                    <Wand2 size={14} />
                     <span>AI Tạo Đề Mới</span>
                   </button>
                 </div>
@@ -1047,15 +1216,15 @@ D. Tây Ninh
                 <button
                   type="button"
                   onClick={() => setIsQuestionsExpanded(false)}
-                  className={`text-sm font-semibold flex items-center gap-1 transition cursor-pointer hover:underline ${appTheme.textSecondary}`}
+                  className={`text-xs sm:text-sm font-semibold flex items-center gap-1 transition cursor-pointer hover:underline ${appTheme.textSecondary}`}
                 >
-                  <span>Thu gọn phần này</span>
+                  <span>Thu gọn</span>
                   <ChevronUp size={15} />
                 </button>
               </div>
 
               {/* Tab Content */}
-              <div className="p-5 flex-1 flex flex-col">
+              <div className="p-4 sm:p-5 flex-1 flex flex-col">
                 {/* TAB 1: AI Question Normalizer */}
                 {qTab === 'normalize' && (
                   <AIQuestionNormalizer
@@ -1063,37 +1232,62 @@ D. Tây Ninh
                   />
                 )}
 
-                {/* TAB 2: Manual Textarea */}
+                {/* TAB 2: Manual Textarea + Direct Visual Editor & Thematic Packs */}
                 {qTab === 'manual' && (
                   <div className="flex flex-col flex-1">
                     <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
-                      <label className={`text-sm font-extrabold uppercase tracking-wide flex items-center gap-2 ${appTheme.textPrimary}`}>
+                      <label className={`text-xs sm:text-sm font-extrabold uppercase tracking-wide flex items-center gap-2 ${appTheme.textPrimary}`}>
                         <FileEdit size={16} className={appTheme.isDark ? 'text-amber-300' : 'text-sky-600'} />
                         Danh sách câu hỏi &amp; đáp án
                       </label>
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQuestionIdx(null);
+                            setIsEditorOpen(true);
+                          }}
+                          className="text-xs sm:text-sm font-black px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 transition shadow-xs cursor-pointer"
+                          title="Thêm trực tiếp một câu hỏi trắc nghiệm, Đúng/Sai hoặc kèm ảnh/âm thanh"
+                        >
+                          <PlusCircle size={14} /> Thêm câu mới
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTemplatesBar((v) => !v)}
+                          className={`text-xs sm:text-sm font-bold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition cursor-pointer ${
+                            showTemplatesBar
+                              ? 'bg-amber-500 text-slate-950 border-amber-400'
+                              : appTheme.isDark
+                              ? 'bg-amber-400/20 text-amber-200 border-amber-400/40 hover:bg-amber-400/30'
+                              : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                          }`}
+                          title="Chọn nhanh các bộ chuyên đề mẫu theo chủ điểm năm học"
+                        >
+                          <BookOpen size={14} /> Chuyên đề mẫu ({THEMATIC_TEMPLATE_PACKS.length})
+                        </button>
                         <button
                           type="button"
                           onClick={handleLoadStemSamples}
-                          className={`text-sm font-bold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition cursor-pointer ${
+                          className={`text-xs sm:text-sm font-bold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition cursor-pointer ${
                             appTheme.isDark
                               ? 'bg-indigo-500/25 text-indigo-200 border-indigo-400/40 hover:bg-indigo-500/35'
                               : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
                           }`}
-                          title="Nạp 10 câu mẫu Toán - Lý - Hóa chuẩn SGK kèm đồ thị, bảng biến thiên, bảng xét dấu, thống kê, hình học và thể tích"
+                          title="Nạp 12 câu mẫu Toán - Lý - Hóa chuẩn SGK kèm đồ thị, bảng biến thiên, bảng xét dấu, thống kê, hình học và thể tích"
                         >
-                          <FlaskConical size={15} /> Mẫu Toán-Lý-Hóa (SGK)
+                          <FlaskConical size={14} /> Toán-Lý-Hóa (SGK)
                         </button>
                         <button
                           type="button"
                           onClick={handleLoadSampleQuestions}
-                          className={`text-sm font-semibold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition cursor-pointer ${
+                          className={`text-xs sm:text-sm font-semibold px-2.5 py-1.5 rounded-xl border flex items-center gap-1 transition cursor-pointer ${
                             appTheme.isDark
                               ? 'bg-sky-500/20 text-sky-200 border-sky-400/35 hover:bg-sky-500/30'
                               : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
                           }`}
                         >
-                          <RotateCcw size={14} /> Nạp mẫu 2 câu
+                          <RotateCcw size={13} /> Mẫu 2 câu
                         </button>
                         {manualText && (
                           <button
@@ -1104,23 +1298,53 @@ D. Tây Ninh
                                 setQuestions([]);
                               }
                             }}
-                            className={`text-sm font-semibold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 transition cursor-pointer ${
+                            className={`text-xs sm:text-sm font-semibold px-2.5 py-1.5 rounded-xl border flex items-center gap-1 transition cursor-pointer ${
                               appTheme.isDark
                                 ? 'bg-rose-500/20 text-rose-200 border-rose-400/35 hover:bg-rose-500/30'
                                 : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                             }`}
                           >
-                            <Trash2 size={14} /> Xóa khung
+                            <Trash2 size={13} /> Xóa
                           </button>
                         )}
                       </div>
                     </div>
 
+                    {/* Curated Vietnamese School Thematic Packs Picker */}
+                    {showTemplatesBar && (
+                      <div className={`mb-3 p-3.5 rounded-2xl border grid sm:grid-cols-2 gap-2.5 ${appTheme.subSurface}`}>
+                        {THEMATIC_TEMPLATE_PACKS.map((pack) => (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            onClick={() => handleLoadThematicPack(pack.id)}
+                            className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                              appTheme.isDark
+                                ? 'bg-white/5 border-white/15 hover:bg-white/15'
+                                : 'bg-white border-slate-200 hover:border-sky-400 hover:bg-sky-50/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className={`font-black text-xs sm:text-sm ${appTheme.textPrimary}`}>
+                                {pack.title}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-black shrink-0">
+                                {pack.badge}
+                              </span>
+                            </div>
+                            <p className={`text-xs line-clamp-2 ${appTheme.textSecondary}`}>
+                              {pack.description}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <textarea
-                      className={`w-full flex-1 border rounded-2xl p-4 focus:ring-4 outline-none resize-none font-mono text-sm sm:text-base leading-relaxed min-h-[210px] transition ${appTheme.inputSurface}`}
+                      className={`w-full flex-1 border rounded-2xl p-3.5 focus:ring-4 outline-none resize-none font-mono text-xs sm:text-sm leading-relaxed min-h-[190px] transition ${appTheme.inputSurface}`}
                       value={manualText}
                       onChange={(e) => setManualText(e.target.value)}
-                      placeholder="Dán câu hỏi của thầy cô vào đây (Hỗ trợ nhiều kiểu đánh số 1., Câu 1:, A., A/ ...):
+                      placeholder="Dán câu hỏi của thầy cô vào đây (Hỗ trợ 1., Câu 1:, A-D hoặc A. Đúng / B. Sai):
 
 Câu 1: Thủ đô của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam là gì?
 A. Thành phố Hồ Chí Minh
@@ -1130,25 +1354,25 @@ D. Cần Thơ
 Đáp án: B"
                     />
 
-                    <div className="mt-3.5 flex items-center gap-3">
+                    <div className="mt-3 flex items-center gap-2.5">
                       <button
                         type="button"
                         onClick={handleConfirmManualQuestions}
-                        className="flex-1 bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 text-white py-3.5 rounded-2xl font-black hover:from-sky-600 hover:via-indigo-700 hover:to-purple-700 transition shadow-md flex items-center justify-center gap-2 active:scale-98 text-base cursor-pointer"
+                        className="flex-1 bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 text-white py-3 rounded-2xl font-black hover:from-sky-600 hover:via-indigo-700 hover:to-purple-700 transition shadow-md flex items-center justify-center gap-2 active:scale-98 text-sm sm:text-base cursor-pointer"
                       >
-                        <CheckCircle2 size={20} className="text-amber-300" />
+                        <CheckCircle2 size={18} className="text-amber-300" />
                         <span>Phân Tích &amp; Xác Nhận Câu Hỏi</span>
                       </button>
                     </div>
 
-                    {/* Live Parsed Question Cards list */}
+                    {/* Live Parsed Question Cards list with Direct Edit / Reorder / Duplicate */}
                     {questions.length > 0 && (
-                      <div className={`mt-5 pt-4 border-t ${appTheme.borderSubtle}`}>
-                        <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-                          <div className={`text-sm font-extrabold uppercase tracking-wider ${appTheme.textPrimary}`}>
-                            Danh sách {questions.length} câu hỏi đã nạp vào máy
+                      <div className={`mt-4 pt-4 border-t ${appTheme.borderSubtle}`}>
+                        <div className="flex items-center justify-between mb-2.5 gap-2 flex-wrap">
+                          <div className={`text-xs sm:text-sm font-extrabold uppercase tracking-wider ${appTheme.textPrimary}`}>
+                            Danh sách {questions.length} câu hỏi đã nạp (bấm ✏️ để sửa trực tiếp)
                           </div>
-                          <span className={`text-xs font-extrabold px-2.5 py-1 rounded-lg ${
+                          <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-lg ${
                             appTheme.isDark
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : 'bg-emerald-100 text-emerald-800'
@@ -1157,52 +1381,139 @@ D. Cần Thơ
                           </span>
                         </div>
 
-                        <div className="max-h-[440px] overflow-y-auto space-y-3.5 pr-1 custom-scrollbar">
+                        <div className="max-h-[420px] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                           {questions.map((q, qIndex) => {
                             const letters = ['A', 'B', 'C', 'D'];
                             return (
                               <div
                                 key={qIndex}
-                                className={`p-4 rounded-2xl transition text-sm relative group ${appTheme.subSurface}`}
+                                className={`p-3.5 rounded-2xl transition text-sm relative group ${appTheme.subSurface}`}
                               >
                                 <div className="flex items-start justify-between gap-2">
-                                  <div className={`font-bold leading-relaxed text-sm sm:text-base ${appTheme.textPrimary}`}>
-                                    <span className={`inline-block px-2 py-0.5 font-black rounded-lg mr-2 text-xs ${
+                                  <div className={`font-bold leading-relaxed text-sm ${appTheme.textPrimary}`}>
+                                    <span className={`inline-block px-2 py-0.5 font-black rounded-lg mr-1.5 text-xs ${
                                       appTheme.isDark
                                         ? 'bg-amber-400 text-slate-950'
                                         : 'bg-sky-100 text-sky-900'
                                     }`}>
                                       Câu {qIndex + 1}
                                     </span>
+                                    {q.questionType === 'short_answer' && (
+                                      <span className="inline-block px-1.5 py-0.5 rounded-md bg-fuchsia-500/20 text-fuchsia-700 dark:text-fuchsia-200 text-[11px] font-bold mr-1.5">
+                                        ✍️ Trả lời ngắn
+                                      </span>
+                                    )}
+                                    {q.questionType === 'true_false' && (
+                                      <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-200 text-[11px] font-bold mr-1.5">
+                                        Đúng/Sai
+                                      </span>
+                                    )}
+                                    {q.media?.type === 'image' && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-700 dark:text-sky-200 text-[11px] font-bold mr-1.5">
+                                        <ImageIcon size={11} /> Ảnh
+                                      </span>
+                                    )}
+                                    {q.media?.type === 'audio' && (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-purple-500/20 text-purple-700 dark:text-purple-200 text-[11px] font-bold mr-1.5">
+                                        <Music size={11} /> Âm thanh
+                                      </span>
+                                    )}
                                     <RichMathText text={q.question} inline />
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = questions.filter((_, i) => i !== qIndex);
-                                      setQuestions(next);
-                                      setManualText(formatQuestionsToManualText(next));
-                                    }}
-                                    className="text-slate-400 hover:text-rose-500 p-1.5 opacity-70 group-hover:opacity-100 transition shrink-0 cursor-pointer"
-                                    title="Xóa câu này"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
+
+                                  {/* Per-question inline actions */}
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingQuestionIdx(qIndex);
+                                        setIsEditorOpen(true);
+                                      }}
+                                      className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-500/15 transition cursor-pointer"
+                                      title="Chỉnh sửa trực tiếp câu hỏi này"
+                                      aria-label={`Sửa Câu ${qIndex + 1}`}
+                                    >
+                                      <Pencil size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={qIndex === 0}
+                                      onClick={() => handleMoveQuestion(qIndex, -1)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white disabled:opacity-25 transition cursor-pointer"
+                                      title="Di chuyển lên"
+                                      aria-label={`Di chuyển Câu ${qIndex + 1} lên`}
+                                    >
+                                      <ArrowUp size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={qIndex === questions.length - 1}
+                                      onClick={() => handleMoveQuestion(qIndex, 1)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white disabled:opacity-25 transition cursor-pointer"
+                                      title="Di chuyển xuống"
+                                      aria-label={`Di chuyển Câu ${qIndex + 1} xuống`}
+                                    >
+                                      <ArrowDown size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDuplicateQuestion(qIndex)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-500 transition cursor-pointer"
+                                      title="Nhân bản câu hỏi này"
+                                      aria-label={`Nhân bản Câu ${qIndex + 1}`}
+                                    >
+                                      <Copy size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = questions.filter((_, i) => i !== qIndex);
+                                        setQuestions(next);
+                                        setManualText(formatQuestionsToManualText(next));
+                                      }}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                                      title="Xóa câu này"
+                                      aria-label={`Xóa Câu ${qIndex + 1}`}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
                                 </div>
 
+                                {q.media?.type === 'image' && q.media.url && (
+                                  <div className="mt-2">
+                                    <img
+                                      src={q.media.url}
+                                      alt={q.media.caption || `Ảnh câu ${qIndex + 1}`}
+                                      className="max-h-36 rounded-xl border border-slate-200 object-contain bg-white"
+                                    />
+                                  </div>
+                                )}
+
                                 {q.visual && (
-                                  <div className="mt-3">
+                                  <div className="mt-2.5">
                                     <MathVisualRenderer visual={q.visual} compact />
                                   </div>
                                 )}
 
-                                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {q.questionType === 'short_answer' && (
+                                  <div className="mt-2.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-bold flex flex-wrap items-center gap-x-2">
+                                    <CheckCircle size={14} className="text-emerald-600 shrink-0" />
+                                    <span>Đáp án: {q.answerText}</span>
+                                    {q.acceptedAnswers && q.acceptedAnswers.length > 0 && (
+                                      <span className="text-xs font-medium text-emerald-800/80">
+                                        (cũng chấp nhận: {q.acceptedAnswers.join(' · ')})
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <div className={`mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 ${q.questionType === 'short_answer' ? 'hidden' : ''}`}>
                                   {q.options.map((opt, oIndex) => {
                                     const isCorrect = q.correctAnswer === oIndex;
                                     return (
                                       <div
                                         key={oIndex}
-                                        className={`px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition border ${
+                                        className={`px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition border ${
                                           isCorrect
                                             ? appTheme.isDark
                                               ? 'bg-emerald-500/25 text-emerald-100 border-emerald-400/50 font-bold'
@@ -1213,7 +1524,7 @@ D. Cần Thơ
                                         }`}
                                       >
                                         <span
-                                          className={`w-6 h-6 rounded-lg flex items-center justify-center font-black text-xs shrink-0 ${
+                                          className={`w-5 h-5 rounded-md flex items-center justify-center font-black text-xs shrink-0 ${
                                             isCorrect
                                               ? 'bg-emerald-600 text-white'
                                               : appTheme.isDark
@@ -1226,14 +1537,14 @@ D. Cần Thơ
                                         <span className="break-words leading-snug">
                                           <RichMathText text={opt} inline />
                                         </span>
-                                        {isCorrect && <CheckCircle size={15} className="text-emerald-500 ml-auto shrink-0" />}
+                                        {isCorrect && <CheckCircle size={14} className="text-emerald-500 ml-auto shrink-0" />}
                                       </div>
                                     );
                                   })}
                                 </div>
 
                                 {q.explanation && (
-                                  <div className={`mt-2.5 px-3 py-2 rounded-xl text-sm border ${
+                                  <div className={`mt-2 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm border ${
                                     appTheme.isDark
                                       ? 'bg-sky-500/15 border-sky-400/30 text-sky-100'
                                       : 'bg-sky-50/80 border-sky-200 text-sky-950'
@@ -1255,27 +1566,27 @@ D. Cần Thơ
                 {qTab === 'ai' && (
                   <div className="flex flex-col flex-1">
                     <div className="mb-4">
-                      <label className={`block text-sm font-bold uppercase tracking-wide mb-2 ${appTheme.textPrimary}`}>
+                      <label className={`block text-xs sm:text-sm font-bold uppercase tracking-wide mb-2 ${appTheme.textPrimary}`}>
                         Tải tài liệu trắc nghiệm (.docx, .pdf, ảnh)
                       </label>
                       <div
                         onClick={() => fileInputRef.current?.click()}
-                        className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition ${
+                        className={`border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition ${
                           appTheme.isDark
                             ? 'border-indigo-400/45 bg-indigo-500/10 hover:bg-indigo-500/20'
                             : 'border-indigo-200 bg-indigo-50/35 hover:bg-indigo-50'
                         }`}
                       >
                         {file ? (
-                          <div className="flex items-center justify-center gap-2 text-indigo-500 font-bold text-base">
-                            <File size={24} />
+                          <div className="flex items-center justify-center gap-2 text-indigo-500 font-bold text-sm sm:text-base">
+                            <File size={22} />
                             <span>{file.name}</span>
                           </div>
                         ) : (
                           <div className={`flex flex-col items-center ${appTheme.textSecondary}`}>
-                            <Upload size={32} className="mb-1.5 text-indigo-400" />
-                            <span className={`text-base font-bold ${appTheme.textPrimary}`}>Nhấn để chọn file tài liệu</span>
-                            <span className="text-sm">Hỗ trợ giáo án, file đề cương Word, PDF</span>
+                            <Upload size={28} className="mb-1.5 text-indigo-400" />
+                            <span className={`text-sm sm:text-base font-bold ${appTheme.textPrimary}`}>Nhấn để chọn file tài liệu</span>
+                            <span className="text-xs sm:text-sm">Hỗ trợ giáo án, file đề cương Word, PDF, Ảnh</span>
                           </div>
                         )}
                       </div>
@@ -1290,11 +1601,11 @@ D. Cần Thơ
                     </div>
 
                     <div className="mb-4 flex-1">
-                      <label className={`block text-sm font-bold uppercase tracking-wide mb-1.5 ${appTheme.textPrimary}`}>
+                      <label className={`block text-xs sm:text-sm font-bold uppercase tracking-wide mb-1.5 ${appTheme.textPrimary}`}>
                         Yêu cầu tạo đề cho AI (Tùy chọn)
                       </label>
                       <textarea
-                        className={`w-full border rounded-2xl p-3.5 h-24 focus:ring-4 outline-none resize-none text-sm sm:text-base transition ${appTheme.inputSurface}`}
+                        className={`w-full border rounded-2xl p-3.5 h-24 focus:ring-4 outline-none resize-none text-sm transition ${appTheme.inputSurface}`}
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
                         placeholder={`Ví dụ: Tạo 5 câu trắc nghiệm tìm hiểu về truyền thống ${school.fullName} và an toàn giao thông...`}
@@ -1302,11 +1613,12 @@ D. Cần Thơ
                     </div>
 
                     <button
+                      type="button"
                       onClick={handleGenerateQuestions}
                       disabled={isGenerating || (!prompt && !file)}
-                      className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3.5 rounded-2xl font-extrabold text-base hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50 flex items-center justify-center gap-2 transition shadow-md active:scale-98 cursor-pointer"
+                      className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white py-3 rounded-2xl font-extrabold text-sm sm:text-base hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50 flex items-center justify-center gap-2 transition shadow-md active:scale-98 cursor-pointer"
                     >
-                      {isGenerating ? <Loader2 className="animate-spin" size={20} /> : <Sparkles size={20} />}
+                      {isGenerating ? <Loader2 className="animate-spin" size={18} /> : <Sparkles size={18} />}
                       {isGenerating ? 'AI đang tạo câu hỏi...' : 'Tạo Câu Hỏi Bằng AI'}
                     </button>
                   </div>
@@ -1314,19 +1626,19 @@ D. Cần Thơ
 
                 {/* Questions count feedback */}
                 {questions.length > 0 && (
-                  <div className={`mt-4 p-3.5 rounded-2xl text-sm font-bold border flex items-center justify-between flex-wrap gap-2 ${
+                  <div className={`mt-4 p-3 rounded-2xl text-xs sm:text-sm font-bold border flex items-center justify-between flex-wrap gap-2 ${
                     appTheme.isDark
                       ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
                       : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   }`}>
                     <span className="flex items-center gap-2">
-                      <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
-                      <span>Đã sẵn sàng {questions.length} câu hỏi trắc nghiệm!</span>
+                      <CheckCircle2 size={17} className="text-emerald-500 shrink-0" />
+                      <span>Đã sẵn sàng {questions.length} câu hỏi trình chiếu!</span>
                     </span>
                     <span className={`text-xs font-extrabold px-2.5 py-0.5 rounded-lg ${
                       appTheme.isDark ? 'bg-emerald-500/25 text-emerald-100' : 'bg-emerald-100 text-emerald-900'
                     }`}>
-                      Đầy đủ 4 phương án A-B-C-D
+                      Hỗ trợ A–D, Đúng/Sai &amp; Media
                     </span>
                   </div>
                 )}
@@ -1334,15 +1646,15 @@ D. Cần Thơ
             </div>
           )}
 
-          {/* AI Voice & Audio Preview Bar */}
-          <div className={`p-5 border-t ${appTheme.borderSubtle} ${appTheme.isDark ? 'bg-black/15' : 'bg-slate-50/80'}`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          {/* AI Voice & Offline Audio Pre-Cache Bar */}
+          <div className={`p-4 sm:p-5 border-t ${appTheme.borderSubtle} ${appTheme.isDark ? 'bg-black/15' : 'bg-slate-50/80'}`}>
+            <div className="flex flex-col gap-3">
               <div>
-                <label className={`text-sm font-extrabold flex items-center gap-2 uppercase tracking-wide ${appTheme.textPrimary}`}>
-                  <Volume2 size={18} className={appTheme.isDark ? 'text-amber-300' : 'text-sky-600'} />
+                <label className={`text-xs sm:text-sm font-extrabold flex items-center gap-2 uppercase tracking-wide ${appTheme.textPrimary}`}>
+                  <Volume2 size={17} className={appTheme.isDark ? 'text-amber-300' : 'text-sky-600'} />
                   Giọng Đọc MC Gameshow Toàn Trường
                 </label>
-                <div className="mt-2.5 flex flex-wrap gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   {[
                     { id: 'aoede' as VoiceGenderPreference, activeCheck: voicePref === 'aoede' || voicePref === 'mc_energetic', label: '🎤 MC Nữ Thanh Thoát', activeCls: 'bg-gradient-to-r from-sky-600 to-blue-600 text-white border-blue-600' },
                     { id: 'puck' as VoiceGenderPreference, activeCheck: voicePref === 'puck' || voicePref === 'male', label: '🚀 MC Nam Hoạt Náo', activeCls: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-orange-600' },
@@ -1352,8 +1664,9 @@ D. Cần Thơ
                   ].map((v) => (
                     <button
                       key={v.id}
+                      type="button"
                       onClick={() => handleSelectVoice(v.id)}
-                      className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
                         v.activeCheck
                           ? `${v.activeCls} shadow-xs`
                           : appTheme.isDark
@@ -1367,21 +1680,23 @@ D. Cần Thơ
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
+                  type="button"
                   onClick={handleTestVoice}
-                  className={`px-4 py-2 rounded-xl text-sm font-bold border transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
                     appTheme.isDark
                       ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/35'
                       : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
                   }`}
                 >
-                  <Volume2 size={16} />
+                  <Volume2 size={15} />
                   {isTestingVoice ? 'Dừng đọc' : 'Nghe thử giọng MC'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => playWinnerFanfare()}
-                  className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition cursor-pointer ${
+                  className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
                     appTheme.isDark
                       ? 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border-amber-400/35'
                       : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
@@ -1389,6 +1704,31 @@ D. Cần Thơ
                   title="Thử âm thanh kèn chiến thắng"
                 >
                   🎺 Fanfare
+                </button>
+                <button
+                  type="button"
+                  disabled={isPrefetchingAll || questions.length === 0}
+                  onClick={handlePrefetchAllVoice}
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border transition flex items-center gap-1.5 cursor-pointer disabled:opacity-45 ${
+                    appTheme.isDark
+                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border-emerald-400/35'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }`}
+                  title="Tải sẵn toàn bộ file giọng đọc MC vào bộ nhớ máy trước giờ sinh hoạt để chạy 0ms cả khi sân trường yếu Wi-Fi"
+                >
+                  {isPrefetchingAll ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>
+                        Đang tải {prefetchProgress?.done || 0}/{prefetchProgress?.total || questions.length}...
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <DownloadCloud size={15} />
+                      <span>Tải sẵn giọng MC (Offline)</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -1810,6 +2150,20 @@ D. Cần Thơ
                 />
                 <span>🖥️ Tự động Toàn Màn Hình (F11)</span>
               </label>
+
+              <label className={`inline-flex items-center gap-2 cursor-pointer select-none text-sm font-bold px-3.5 py-2 rounded-xl border transition ${
+                appTheme.isDark
+                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border-emerald-400/35'
+                  : 'bg-emerald-50/90 hover:bg-emerald-100 text-slate-800 border-emerald-200'
+              }`}>
+                <input
+                  type="checkbox"
+                  checked={avoidRepeatPlayers}
+                  onChange={(e) => setAvoidRepeatPlayers(e.target.checked)}
+                  className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                />
+                <span>👥 Chống gọi trùng học sinh</span>
+              </label>
             </div>
 
             <button
@@ -1856,6 +2210,15 @@ D. Cần Thơ
         onClose={() => setIsSaveNewModalOpen(false)}
         defaultTitle={activeSession ? `${activeSession.title} (Mới)` : ''}
         onSave={(title, desc) => handleSaveCurrentAsNew(title, desc)}
+      />
+
+      {/* Visual Question Editor Dialog (native <dialog>) */}
+      <QuestionEditorModal
+        isOpen={isEditorOpen}
+        questionIndex={editingQuestionIdx}
+        initialQuestion={editingQuestionIdx !== null ? questions[editingQuestionIdx] : undefined}
+        onClose={() => setIsEditorOpen(false)}
+        onSave={handleSaveEditedQuestion}
       />
     </div>
   );

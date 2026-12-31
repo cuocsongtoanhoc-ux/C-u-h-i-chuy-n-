@@ -3,7 +3,7 @@
 let audioCtx: AudioContext | null = null;
 let isMuted = false;
 
-function getAudioContext(): AudioContext | null {
+export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
     const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -488,3 +488,80 @@ export function playUfoLaser() {
 }
 
 
+
+
+// ---------------------------------------------------------------------------
+// Short-answer (Trả lời ngắn) sound palette — marimba / bell style, all synthesized
+// ---------------------------------------------------------------------------
+const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+
+function playBell(freq: number, startOffset = 0, dur = 0.55, vol = 0.16) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime + startOffset;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, t0);
+    master.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    master.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    master.connect(ctx.destination);
+
+    [1, 2.01, 3.98].forEach((mult, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * mult, t0);
+      g.gain.setValueAtTime(i === 0 ? 1 : i === 1 ? 0.35 : 0.12, t0);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    });
+  } catch (e) {
+    console.debug('Audio error', e);
+  }
+}
+
+/** Mỗi ô chữ lật ra phát một nốt marimba theo thang ngũ cung, tạo giai điệu vui tai. */
+export function playLetterPop(index = 0) {
+  if (isMuted) return;
+  playBell(PENTATONIC[index % PENTATONIC.length], 0, 0.45, 0.17);
+}
+
+/** Âm "tách" nhẹ khi giáo viên gõ phím ghi lại câu trả lời của học sinh. */
+export function playTypeKey() {
+  if (isMuted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1400 + Math.random() * 240, ctx.currentTime);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.04);
+  } catch (e) {
+    console.debug('Audio error', e);
+  }
+}
+
+/** Lấp lánh khi mở gợi ý chữ cái. */
+export function playHintSparkle() {
+  if (isMuted) return;
+  [1318.51, 1567.98, 2093.0].forEach((f, i) => playBell(f, i * 0.07, 0.5, 0.12));
+}
+
+/** Giai điệu "ting-ting-ting" khi công bố đáp án trả lời ngắn. */
+export function playShortAnswerReveal(correct = true) {
+  if (isMuted) return;
+  if (correct) {
+    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => playBell(f, i * 0.09, 0.8, 0.15));
+    playBell(1567.98, 0.55, 1.2, 0.12);
+  } else {
+    [440, 392, 349.23].forEach((f, i) => playBell(f, i * 0.14, 0.7, 0.13));
+  }
+}

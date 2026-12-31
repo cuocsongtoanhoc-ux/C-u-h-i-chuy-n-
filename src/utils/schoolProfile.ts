@@ -351,3 +351,77 @@ export function loadActiveSchoolProfile(): SchoolProfile {
   }
   return DEFAULT_VTS_PROFILE;
 }
+
+/**
+ * Generates a direct shareable URL for the current school (?school=vts or encoded params for custom schools).
+ */
+export function buildShareableSchoolUrl(profile: SchoolProfile): string {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+
+  if (profile.isDefaultVTS) {
+    url.searchParams.set('school', 'vts');
+    return url.toString();
+  }
+
+  url.searchParams.set('school', 'custom');
+  url.searchParams.set('lvl', profile.schoolLevel);
+  url.searchParams.set('name', profile.schoolName);
+  if (profile.shortCode) url.searchParams.set('code', profile.shortCode);
+  if (profile.location) url.searchParams.set('loc', profile.location);
+  if (profile.privateKey) url.searchParams.set('key', profile.privateKey);
+  if (profile.accentTheme) url.searchParams.set('theme', profile.accentTheme);
+  if (profile.classNaming) url.searchParams.set('naming', profile.classNaming);
+  return url.toString();
+}
+
+/**
+ * Reads ?school=... query parameters on startup so teachers can open directly into their school workspace.
+ */
+export function parseSchoolProfileFromUrl(): SchoolProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const schoolParam = params.get('school');
+    if (!schoolParam) return null;
+
+    if (schoolParam.toLowerCase() === 'vts' || schoolParam === DEFAULT_VTS_SCHOOL_ID) {
+      return DEFAULT_VTS_PROFILE;
+    }
+
+    const name = (params.get('name') || '').trim();
+    if (!name) return null;
+
+    const lvl = (params.get('lvl') || 'THPT').trim();
+    const loc = (params.get('loc') || '').trim();
+    const key = (params.get('key') || '').trim();
+    const code = (params.get('code') || generateShortCode(name, lvl)).trim().toUpperCase().slice(0, 6);
+    const rawTheme = params.get('theme') as SchoolThemeKey | null;
+    const accentTheme: SchoolThemeKey = rawTheme && SCHOOL_THEMES[rawTheme] ? rawTheme : 'sky';
+    const rawNaming = params.get('naming') as ClassNamingStyle | null;
+    const classNaming: ClassNamingStyle =
+      rawNaming === 'SLASH_NUM' || rawNaming === 'LETTER' || rawNaming === 'DOT_NUM'
+        ? rawNaming
+        : 'A_NUM';
+    const fullName = buildFullSchoolName(lvl, name);
+
+    return {
+      schoolId: buildSchoolId(lvl, name, loc, key),
+      isDefaultVTS: false,
+      schoolLevel: lvl,
+      schoolName: name,
+      fullName,
+      shortCode: code,
+      welcomeMessage: buildDefaultWelcomeMessage(fullName),
+      location: loc || undefined,
+      privateKey: key || undefined,
+      accentTheme,
+      gradeConfigs: sanitizeGradeConfigs(undefined, lvl, false),
+      classNaming,
+    };
+  } catch {
+    return null;
+  }
+}

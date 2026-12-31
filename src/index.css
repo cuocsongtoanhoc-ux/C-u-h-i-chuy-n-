@@ -8,21 +8,51 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    /* Default larger, classroom-friendly root typography scale (18px = 112.5%) */
-    font-size: var(--app-root-font-size, 18px);
+    /* Crisp 100% default scale (16px) to prevent truncation on 1280px laptops & mobile */
+    font-size: var(--app-root-font-size, 16px);
     transition: font-size 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     overscroll-behavior-y: none;
-    line-height: 1.55;
+    overflow-x: clip;
+    line-height: 1.5;
   }
 
   /* GPU acceleration for interactive UI components & smooth transforms */
   button, select, input, textarea {
     touch-action: manipulation;
   }
+
+  :where(a:any-link, button, input, select, textarea):focus-visible {
+    outline: 2px solid #0284c7;
+    outline-offset: 2px;
+  }
+
+  /* Native modal <dialog> scroll containment (Modern Web Guidance) */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgba(2, 6, 23, 0.65);
+    backdrop-filter: blur(4px);
+  }
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 
 /* ===== Engaging Classroom Stage Animations (Compositor-only: transform & opacity) ===== */
@@ -284,3 +314,116 @@ html[data-motion="off"] .vts-cta-shimmer::after {
   animation: none !important;
   display: none;
 }
+
+/* ===== Giao diện nhiều màu & chuyển động (piano, logo 3D, nền) ===== */
+@keyframes vts-blob-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(60px, -40px, 0) scale(1.12); }
+  66% { transform: translate3d(-50px, 50px, 0) scale(0.92); }
+}
+@keyframes vts-float-up {
+  0% { transform: translateY(0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.85; }
+  90% { opacity: 0.75; }
+  100% { transform: translateY(-110dvh) rotate(360deg); opacity: 0; }
+}
+@keyframes vts-note-float {
+  0% { transform: translateY(0) rotate(-12deg) scale(0.6); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translateY(-80dvh) rotate(16deg) scale(1.15); opacity: 0; }
+}
+@keyframes vts-gradient-shift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes vts-rise-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vts-float3d {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes vts-shine-sweep {
+  0% { transform: translateX(-130%) rotate(20deg); }
+  60%, 100% { transform: translateX(230%) rotate(20deg); }
+}
+@keyframes vts-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.6); }
+  100% { box-shadow: 0 0 0 16px rgba(236, 72, 153, 0); }
+}
+@keyframes vts-tile-wiggle {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+
+.vts-blob { animation: vts-blob-drift 22s ease-in-out infinite; will-change: transform; }
+.vts-floater { animation: vts-float-up 20s linear infinite; opacity: 0; will-change: transform; }
+.vts-note-float { animation: vts-note-float 3.4s ease-out forwards; }
+.vts-rise { animation: vts-rise-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.vts-pulse-ring { animation: vts-pulse-ring 1.2s ease-out infinite; }
+.vts-tile-wiggle { animation: vts-tile-wiggle 3s ease-in-out infinite; }
+.vts-stagger > * { animation: vts-rise-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.vts-stagger > *:nth-child(2) { animation-delay: 0.08s; }
+.vts-stagger > *:nth-child(3) { animation-delay: 0.16s; }
+.vts-stagger > *:nth-child(4) { animation-delay: 0.24s; }
+.vts-stagger > *:nth-child(5) { animation-delay: 0.32s; }
+
+.vts-gradient-text {
+  background-image: linear-gradient(90deg, #ec4899, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ec4899);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: vts-gradient-shift 8s linear infinite;
+}
+.vts-rainbow-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ec4899);
+  background-size: 300% 100%;
+  animation: vts-gradient-shift 6s linear infinite;
+}
+.vts-hover-lift { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.vts-hover-lift:hover { transform: translateY(-4px) scale(1.01); box-shadow: 0 14px 30px -12px rgba(99, 102, 241, 0.45); }
+
+/* Logo 3D */
+.vts-logo3d { perspective: 600px; }
+.vts-logo3d-body {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--vts-rx, 0deg)) rotateY(var(--vts-ry, 0deg));
+  transition: transform 0.15s ease-out;
+}
+.vts-logo3d-float { animation: vts-float3d 4s ease-in-out infinite; }
+.vts-logo3d-bevel {
+  background: conic-gradient(from 210deg, #fff7c2, #f5b301, #b97800, #ffe27a, #fff7c2, #e0a100, #8a5a00, #ffe27a, #fff7c2);
+}
+.vts-logo3d-shine::after {
+  content: '';
+  position: absolute;
+  top: -20%; bottom: -20%; left: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: vts-shine-sweep 4.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vts-blob, .vts-floater, .vts-note-float, .vts-rise, .vts-pulse-ring, .vts-tile-wiggle,
+  .vts-stagger > *, .vts-gradient-text, .vts-rainbow-bar, .vts-logo3d-float,
+  .vts-logo3d-shine::after { animation: none !important; }
+  .vts-floater { display: none; }
+  .vts-logo3d-body { transform: none !important; }
+}
+html[data-motion="off"] .vts-blob,
+html[data-motion="off"] .vts-floater,
+html[data-motion="off"] .vts-note-float,
+html[data-motion="off"] .vts-pulse-ring,
+html[data-motion="off"] .vts-tile-wiggle,
+html[data-motion="off"] .vts-gradient-text,
+html[data-motion="off"] .vts-rainbow-bar,
+html[data-motion="off"] .vts-logo3d-float,
+html[data-motion="off"] .vts-logo3d-shine::after { animation: none !important; }
+html[data-motion="off"] .vts-floater { display: none; }
+html[data-motion="off"] .vts-logo3d-body { transform: none !important; }
+html[data-motion="gentle"] .vts-floater { display: none; }

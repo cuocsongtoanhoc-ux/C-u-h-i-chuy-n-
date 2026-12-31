@@ -1,0 +1,11 @@
+{
+  "name": "Hệ Thống Trình Chiếu Sinh Hoạt Chuyên Đề",
+  "short_name": "Trình Chiếu VTS",
+  "description": "Ứng dụng trình chiếu câu hỏi tương tác, 6 minigame chọn học sinh, hỗ trợ Toán-Lý-Hóa SGK và chạy ngoại tuyến.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0284c7",
+  "lang": "vi",
+  "orientation": "landscape-primary"
+}

@@ -168,12 +168,39 @@ export interface QuestionVisual {
   axis?: 'Ox' | 'Oy';
 }
 
+export type QuestionType = 'multiple_choice' | 'true_false' | 'short_answer';
+
+export interface QuestionMedia {
+  type: 'image' | 'audio';
+  url: string;
+  caption?: string;
+}
+
 export interface Question {
   question: string;
   options: string[];
   correctAnswer: number;
   explanation?: string;
   visual?: QuestionVisual;
+  questionType?: QuestionType;
+  media?: QuestionMedia;
+  /** Câu trả lời ngắn: đáp án chính hiển thị trên sân khấu (options để trống). */
+  answerText?: string;
+  /** Câu trả lời ngắn: các cách viết khác cũng được chấp nhận (không phân biệt hoa/thường, dấu). */
+  acceptedAnswers?: string[];
+}
+
+export interface SessionRoundRecord {
+  questionIndex: number;
+  questionText: string;
+  playerDisplay: string;
+  className: string;
+  selectedOption: number | null;
+  correctAnswer: number;
+  isCorrect: boolean;
+  answeredAt: number;
+  /** Câu trả lời ngắn: nội dung giáo viên ghi lại từ học sinh. */
+  typedAnswer?: string;
 }
 
 export type SelectionMode = 'class_stt' | 'named_students';

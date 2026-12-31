@@ -113,13 +113,25 @@ function formatStandardQuestionsText(questions: any[]): string {
 
 app.post("/api/generate-questions", upload.single('file'), async (req, res) => {
   try {
-    const prompt = req.body.prompt || "";
+    const prompt = String(req.body?.prompt || "").trim();
     const file = req.file;
+    const fileBase64 = typeof req.body?.fileBase64 === 'string' ? req.body.fileBase64 : '';
+    const fileName = String(req.body?.fileName || (file ? file.originalname : ''));
+    const fileMimeType = String(req.body?.fileMimeType || (file ? file.mimetype : 'application/octet-stream'));
 
-    let parts: any[] = [];
-    
-    // Instruction for the AI model
-    const instruction = `Tạo danh sách các câu hỏi trắc nghiệm chuẩn sách giáo khoa Việt Nam dựa trên nội dung được cung cấp. 
+    if (!prompt && !file && !fileBase64) {
+      return res.status(400).json({ error: "Vui lòng nhập yêu cầu chủ đề hoặc tải lên tài liệu." });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: "Máy chủ chưa cấu hình biến môi trường GEMINI_API_KEY. Thầy cô hãy cấu hình API Key hoặc dùng tab Dán & Sửa Câu Hỏi / Bộ Đề Mẫu.",
+        code: "MISSING_API_KEY",
+      });
+    }
+
+    const parts: any[] = [];
+    const instruction = `Tạo danh sách các câu hỏi trắc nghiệm chuẩn sách giáo khoa Việt Nam (mặc định 5 câu nếu không nêu số lượng) dựa trên nội dung được cung cấp.
 Yêu cầu trả về mảng các câu hỏi, mỗi câu có:
 - 'question' (nội dung câu hỏi)
 - 'options' (mảng đúng 4 đáp án)
@@ -142,47 +154,80 @@ ${STEM_TEXTBOOK_GUIDELINES}`;
             data: file.buffer.toString('base64')
           }
         });
-      } else if (file.originalname.endsWith('.docx')) {
-        // Parse docx
+      } else if (file.originalname.toLowerCase().endsWith('.docx')) {
         const result = await mammoth.extractRawText({ buffer: file.buffer });
         parts.push({ text: `Nội dung tài liệu: ${result.value}` });
-      } else if (file.originalname.endsWith('.doc')) {
+      } else if (file.originalname.toLowerCase().endsWith('.doc')) {
         parts.push({ text: `Chưa hỗ trợ định dạng .doc trực tiếp, hãy thử .docx, .pdf hoặc copy text.` });
       } else if (mimeType.startsWith('text/')) {
         parts.push({ text: `Nội dung tài liệu: ${file.buffer.toString('utf-8')}` });
       }
+    } else if (fileBase64) {
+      const buffer = Buffer.from(fileBase64, 'base64');
+      const lowerName = fileName.toLowerCase();
+      if (fileMimeType === 'application/pdf' || fileMimeType.startsWith('image/')) {
+        parts.push({
+          inlineData: {
+            mimeType: fileMimeType,
+            data: fileBase64,
+          },
+        });
+      } else if (lowerName.endsWith('.docx')) {
+        const result = await mammoth.extractRawText({ buffer });
+        parts.push({ text: `Nội dung tài liệu: ${result.value}` });
+      } else {
+        parts.push({ text: `Nội dung tài liệu: ${buffer.toString('utf-8')}` });
+      }
     }
 
-    const response = await callGeminiWithRetry(() => ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: { parts },
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              question: { type: Type.STRING },
-              options: { 
-                type: Type.ARRAY, 
-                items: { type: Type.STRING } 
-              },
-              correctAnswer: { type: Type.INTEGER },
-              explanation: { type: Type.STRING },
-              visualJson: { type: Type.STRING }
-            },
-            required: ["question", "options", "correctAnswer"]
-          }
-        }
-      }
-    }));
+    const candidateModels = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.0-flash'];
+    let responseText: string | undefined;
+    let lastErr: unknown = null;
 
-    const parsed = JSON.parse(response.text);
+    for (const model of candidateModels) {
+      try {
+        const response = await callGeminiWithRetry(() => ai.models.generateContent({
+          model,
+          contents: { parts },
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING }
+                  },
+                  correctAnswer: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
+                  visualJson: { type: Type.STRING }
+                },
+                required: ["question", "options", "correctAnswer"]
+              }
+            }
+          }
+        }));
+        if (response?.text) {
+          responseText = response.text;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    if (!responseText) {
+      throw lastErr || new Error("Failed to generate questions.");
+    }
+
+    const parsed = JSON.parse(responseText);
     res.json(hydrateQuestionsWithVisuals(parsed));
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error generating questions:", error);
-    res.status(500).json({ error: "Failed to generate questions." });
+    res.status(500).json({ error: error?.message || "Failed to generate questions." });
   }
 });
 

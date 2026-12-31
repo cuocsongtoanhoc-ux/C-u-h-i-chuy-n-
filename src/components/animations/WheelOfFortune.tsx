@@ -101,7 +101,7 @@ export default function WheelOfFortune({
   const sliceAngle = 360 / segments.length; // Exactly 30 degrees per slice
 
   useEffect(() => {
-    // Play ticking sounds that decelerate naturally
+    const timers: ReturnType<typeof setTimeout>[] = [];
     let tickCount = 0;
     const maxTicks = 42;
     let delay = 60;
@@ -117,38 +117,28 @@ export default function WheelOfFortune({
     const startTimer = setTimeout(() => {
       setIsSpinning(true);
 
-      // MATHEMATICAL ROTATION FORMULA:
-      // The pointer is at 12 o'clock (0° / top).
-      // Segment i starts at (i * sliceAngle) and ends at ((i + 1) * sliceAngle).
-      // Its visual center is at (i * sliceAngle + sliceAngle / 2).
-      // When the wheel rotates clockwise by R degrees:
-      // A point at initial angle θ moves to (θ + R) mod 360.
-      // We want (targetCenterDeg + R) ≡ 0 (mod 360) => R ≡ 360 - targetCenterDeg.
       const targetCenterDeg = targetSlotIndex * sliceAngle + sliceAngle / 2;
-      const fullSpins = 7; // 7 energetic full spins
-      const finalTargetDeg = (fullSpins * 360) + (360 - targetCenterDeg);
+      const fullSpins = 7;
+      const finalTargetDeg = fullSpins * 360 + (360 - targetCenterDeg);
 
       setRotation(finalTargetDeg);
       runTicks();
 
-      // Spin lasts 5.0 seconds
       const completeTimer = setTimeout(() => {
         setIsFinished(true);
         playWinnerFanfare();
 
-        // Give 2.2 seconds for teachers and students to verify the pointer
         const finishTimer = setTimeout(() => {
           onComplete();
-        }, 2200);
-
-        return () => clearTimeout(finishTimer);
+        }, 2000);
+        timers.push(finishTimer);
       }, 5000);
-
-      return () => clearTimeout(completeTimer);
+      timers.push(completeTimer);
     }, 300);
+    timers.push(startTimer);
 
     return () => {
-      clearTimeout(startTimer);
+      timers.forEach(clearTimeout);
       if (tickIntervalRef.current) clearTimeout(tickIntervalRef.current);
     };
   }, [onComplete, sliceAngle, targetSlotIndex]);
@@ -161,21 +151,21 @@ export default function WheelOfFortune({
 
   return (
     <div className="flex flex-col items-center select-none">
-      <div className="relative w-80 h-80 sm:w-[460px] sm:h-[460px]">
+      <div className="relative w-72 h-72 sm:w-[390px] sm:h-[390px] xl:w-[430px] xl:h-[430px]">
         {/* Pointer at exact 12 o'clock pointing DOWN into the wheel */}
-        <div className="absolute top-[-34px] left-1/2 -translate-x-1/2 z-30 filter drop-shadow-[0_8px_16px_rgba(0,0,0,0.5)]">
-          <div className="w-0 h-0 border-l-[22px] border-l-transparent border-r-[22px] border-r-transparent border-t-[44px] border-t-amber-500"></div>
-          <div className="absolute top-[2px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[16px] border-l-transparent border-r-[16px] border-r-transparent border-t-[36px] border-t-yellow-300"></div>
+        <div className="absolute top-[-30px] left-1/2 -translate-x-1/2 z-30 filter drop-shadow-[0_8px_16px_rgba(0,0,0,0.5)]">
+          <div className="w-0 h-0 border-l-[20px] border-l-transparent border-r-[20px] border-r-transparent border-t-[40px] border-t-amber-500"></div>
+          <div className="absolute top-[2px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[32px] border-t-yellow-300"></div>
           <div className="absolute top-[4px] left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-white shadow-sm animate-ping"></div>
         </div>
         
         {/* Outer Rim with Neon Lights */}
-        <div className="absolute inset-[-14px] rounded-full border-[14px] border-slate-900 shadow-2xl z-20 pointer-events-none flex items-center justify-center">
+        <div className="absolute inset-[-12px] rounded-full border-[12px] border-slate-900 shadow-2xl z-20 pointer-events-none flex items-center justify-center">
           {Array.from({ length: 24 }).map((_, i) => (
             <div 
               key={i} 
-              className={`absolute w-3 h-3 rounded-full ${isFinished ? 'bg-yellow-300 shadow-[0_0_12px_rgba(253,224,71,1)]' : 'bg-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.9)]'} animate-pulse`} 
-              style={{ transform: `rotate(${i * 15}deg) translateY(-224px)` }}
+              className={`absolute w-2.5 h-2.5 rounded-full ${isFinished ? 'bg-yellow-300 shadow-[0_0_12px_rgba(253,224,71,1)]' : 'bg-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.9)]'} animate-pulse`} 
+              style={{ transform: `rotate(${i * 15}deg) translateY(-194px)` }}
             />
           ))}
         </div>

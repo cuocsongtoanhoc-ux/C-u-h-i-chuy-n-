@@ -30,18 +30,47 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// Automatically ensure auth state (anonymously if not signed in) so Firestore works across computers without login
+const ANON_AUTH_DISABLED_KEY = 'vts_anon_auth_disabled_v1';
+
+function isAnonAuthDisabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(ANON_AUTH_DISABLED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markAnonAuthDisabled(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(ANON_AUTH_DISABLED_KEY, '1');
+  } catch {}
+}
+
+// Lazily ensure auth state only when needed, without spamming 400 if Anonymous Auth is disabled in Firebase Console
 export async function ensureAuthUser(): Promise<User | null> {
   if (auth.currentUser) return auth.currentUser;
+  if (isAnonAuthDisabled()) return null;
+
   try {
     const cred = await signInAnonymously(auth);
     return cred.user;
-  } catch (err) {
-    console.warn('Anonymous auth notice:', err);
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '');
+    if (
+      code.includes('admin-restricted-operation') ||
+      code.includes('operation-not-allowed') ||
+      code.includes('configuration-not-found') ||
+      msg.includes('ADMIN_RESTRICTED_OPERATION') ||
+      msg.includes('400')
+    ) {
+      markAnonAuthDisabled();
+    }
     return null;
   }
 }
-ensureAuthUser().catch(() => {});
 
 export enum OperationType {
   CREATE = 'create',
@@ -84,7 +113,6 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Connection check required by Firebase Skill
 export async function testFirestoreConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -94,7 +122,6 @@ export async function testFirestoreConnection() {
     }
   }
 }
-testFirestoreConnection();
 
 function normalizeSchoolId(schoolId?: string): string {
   const clean = (schoolId || DEFAULT_VTS_SCHOOL_ID)

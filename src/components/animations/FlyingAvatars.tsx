@@ -229,7 +229,7 @@ export default function FlyingAvatars({ targetName, onComplete }: FlyingAvatarsP
   return (
     <div 
       ref={containerRef}
-      className="relative w-full h-[520px] sm:h-[600px] rounded-[3rem] overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-sky-950 border-4 border-sky-400/40 shadow-2xl flex flex-col justify-between p-4 select-none"
+      className="relative w-full max-w-5xl h-[min(520px,calc(100dvh-170px))] rounded-[2.5rem] overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-sky-950 border-4 border-sky-400/40 shadow-2xl flex flex-col justify-between p-4 select-none"
     >
       {/* Background Starfield & Floating Nebulas */}
       <div className="absolute inset-0 pointer-events-none opacity-40">

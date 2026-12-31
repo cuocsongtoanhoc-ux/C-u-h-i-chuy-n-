@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 import { SchoolProfile } from '../types';
 import { extractCoreSchoolName, getSchoolTheme } from '../utils/schoolProfile';
 
@@ -37,11 +37,25 @@ export default function SchoolLogo({
 
   const hasValidImage = Boolean(school.logoDataUrl && !imgFailed);
 
+  // Nghiêng 3D theo con trỏ chuột
+  const tilt = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    e.currentTarget.style.setProperty('--vts-ry', `${(x * 28).toFixed(1)}deg`);
+    e.currentTarget.style.setProperty('--vts-rx', `${(-y * 28).toFixed(1)}deg`);
+  };
+  const untilt = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.style.setProperty('--vts-ry', '0deg');
+    e.currentTarget.style.setProperty('--vts-rx', '0deg');
+  };
+
   // Compact header emblem (used in PresentationScreen top bar)
   if (size === 'compact') {
     return (
-      <div className={`w-10 h-10 rounded-full bg-gradient-to-tr ${theme.compactRing} p-[2px] shadow-sm shrink-0`}>
-        <div className="w-full h-full bg-white rounded-full flex items-center justify-center overflow-hidden">
+      <div className="vts-logo3d shrink-0" onPointerMove={tilt} onPointerLeave={untilt}>
+      <div className="vts-logo3d-body vts-logo3d-float relative w-10 h-10 rounded-full vts-logo3d-bevel p-[2.5px] shadow-[0_4px_8px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,255,255,0.9)]">
+        <div className="relative w-full h-full bg-white rounded-full flex items-center justify-center overflow-hidden shadow-[inset_0_-3px_5px_rgba(0,0,0,0.25)]">
           {hasValidImage ? (
             <img
               src={school.logoDataUrl}
@@ -55,7 +69,9 @@ export default function SchoolLogo({
               {school.shortCode}
             </span>
           )}
+          <span className="pointer-events-none absolute inset-x-1 top-0.5 h-1/2 rounded-full bg-gradient-to-b from-white/70 to-transparent" aria-hidden="true" />
         </div>
+      </div>
       </div>
     );
   }
@@ -74,10 +90,20 @@ export default function SchoolLogo({
         : 'text-xs sm:text-sm';
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0">
+    <div
+      className="vts-logo3d relative inline-flex items-center justify-center shrink-0"
+      onPointerMove={tilt}
+      onPointerLeave={untilt}
+    >
+      {/* bóng đổ dưới đế huy hiệu */}
+      <span
+        className="pointer-events-none absolute -bottom-3 left-1/2 h-3 w-4/5 -translate-x-1/2 rounded-[50%] bg-black/30 blur-md"
+        aria-hidden="true"
+      />
       <div
-        className={`${outerSizeClass} rounded-full bg-gradient-to-tr ${theme.emblemOuterGradient} p-1 shadow-xl flex items-center justify-center shrink-0`}
+        className={`vts-logo3d-body vts-logo3d-float relative ${outerSizeClass} rounded-full vts-logo3d-bevel p-[5px] shadow-[0_10px_22px_rgba(0,0,0,0.4),inset_0_2px_3px_rgba(255,255,255,0.95),inset_0_-3px_5px_rgba(120,70,0,0.55)] flex items-center justify-center shrink-0`}
       >
+        <div className="relative w-full h-full rounded-full overflow-hidden vts-logo3d-shine shadow-[inset_0_4px_10px_rgba(0,0,0,0.35),inset_0_-4px_8px_rgba(255,255,255,0.25)] flex items-center justify-center">
         {hasValidImage ? (
           <div className="w-full h-full rounded-full bg-white overflow-hidden border-2 border-white/80 flex items-center justify-center">
             <img
@@ -113,6 +139,8 @@ export default function SchoolLogo({
             </span>
           </div>
         )}
+          <span className="pointer-events-none absolute inset-x-2 top-1 h-[45%] rounded-full bg-gradient-to-b from-white/55 to-transparent" aria-hidden="true" />
+        </div>
       </div>
 
       {showRibbon && (

@@ -133,17 +133,17 @@ export default function LuckyBalls({ targetName, onComplete }: { targetName: str
   }, [school.isDefaultVTS]);
 
   return (
-    <div className="relative w-full max-w-5xl h-[520px] flex flex-col items-center justify-center overflow-hidden bg-slate-950/80 rounded-[3rem] backdrop-blur-2xl shadow-2xl border-4 border-indigo-500/30 select-none">
+    <div className="relative w-full max-w-5xl h-[min(480px,calc(100dvh-180px))] flex flex-col items-center justify-center overflow-hidden bg-slate-950/80 rounded-[2.5rem] backdrop-blur-2xl shadow-2xl border-4 border-indigo-500/30 select-none">
       {/* Background Starfield & Constellation Grid */}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(99,102,241,0.15)_0%,transparent_70%)] pointer-events-none" />
       
       {/* Subtle banner */}
-      <div className="absolute top-6 flex items-center gap-2 px-5 py-1.5 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-amber-300 font-bold text-xs tracking-wider uppercase">
+      <div className="absolute top-5 flex items-center gap-2 px-5 py-1.5 rounded-full bg-white/10 border border-white/20 backdrop-blur-md text-amber-300 font-bold text-xs tracking-wider uppercase">
         <span>✨</span> Quả Cầu May Mắn {!school.isDefaultVTS ? `• ${school.fullName}` : ''} <span>✨</span>
       </div>
 
       {/* SVG Letter Backdrop Traces */}
-      <div className="relative w-full h-[360px] flex items-center justify-center">
+      <div className="relative w-full h-[320px] flex items-center justify-center">
         {school.isDefaultVTS ? (
           <svg className="absolute w-[800px] h-[320px] pointer-events-none overflow-visible">
             <defs>
